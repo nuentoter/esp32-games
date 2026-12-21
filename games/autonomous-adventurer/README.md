@@ -1,17 +1,16 @@
-# Autonomous Adventurer — v0.1
+# Autonomous Adventurer — v0.2
 
-A living pocket RPG. An independent adventurer explores a seeded landscape, forages,
-fights wildlife, finds treasure, improves gear and makes survival decisions.
-The player is a guardian, not a direct controller.
+A living pocket RPG. An independent adventurer explores a seeded landscape,
+forages, fights wildlife, enters ruins, discovers relics, improves equipment and
+makes survival decisions. The player is a guardian, not a direct controller.
 
 ## Hardware
 IdeaSpark ESP32 with 1.9-inch 170x320 ST7789 display, landscape 320x170.
 No extra components, PSRAM, SD card, internet, or battery-backed clock required.
-SPI MOSI 23, SCLK 18, CS 15, DC 2, RST 4, backlight 32. The BOOT button is
-GPIO0; the optional rear KEY21 (where fitted) is GPIO21. Either is treated as
-the same control. Do not hold BOOT while resetting unless entering flash mode.
-If your revision lacks KEY21, set EXTRA_BUTTON=-1 in platformio.ini.
-The inversion setting can be changed in platformio.ini if colors look wrong.
+SPI MOSI 23, SCLK 18, CS 15, DC 2, RST 4, backlight 32. BOOT (GPIO0)
+and the optional rear KEY21 (GPIO21) act as the same control. Do not hold BOOT
+while resetting unless entering flash mode. If your revision lacks KEY21,
+set EXTRA_BUTTON=-1 in platformio.ini. TFT_INVERT controls display inversion.
 
 ## Build and flash on Linux
 
@@ -22,27 +21,42 @@ From the repository root:
     pio run -t upload
     pio device monitor
 
-If automatic port detection fails, use e.g. pio run -t upload --upload-port /dev/ttyUSB0
-after checking pio device list. Close any competing serial monitor before uploading.
-Flashing replaces the current application on the ESP32; back up existing firmware
-or data first if you need it. The game uses its own Preferences namespace.
+If automatic port detection fails, check pio device list, then e.g.
+pio run -t upload --upload-port /dev/ttyUSB0. Close competing serial monitors.
+Flashing replaces the current application. Do not erase flash when upgrading
+if you want to keep your existing adventure.
 
 ## Controls
-- Tap: cycle landscape, local map, recent journal.
-- Hold at least 650 ms, then release: cycle Explore, Recover, Supply, Return.
-- The selected intent appears at bottom left and is followed autonomously:
-  Recover ends at full health, Supply ends at 14+ food, Return travels toward home.
-- Map gold outline marks the adventurer's current tile.
+- Tap: cycle landscape, local map, character, equipment, journal.
+- Hold at least 650 ms, then release: cycle guardian advice (free roam,
+  rest, food, return home). The current autonomous goal and advice alternate
+  in the footer. Needs and personality guide the character during free roam.
+- During an encounter: tap to switch between the two choices; hold to confirm.
+  If left alone, the selected option resolves automatically after about
+  12 seconds. Its initial selection is personality- and condition-dependent.
+- The gold outline on the map marks the adventurer's current tile.
 
-## Prototype behavior
-A simulation turn occurs every 3 seconds; 12 turns make one in-game day.
-Terrain is generated from the seed and signed world coordinates, with the home
-village at (0,0). Villages resupply and permit gear upgrades, ruins have more
-treasure and danger. Defeat rescues the adventurer at home for half their gold.
-The device saves core state approximately once a minute, so sudden power loss
-can lose up to a minute of progress. The journal is a rolling session-only
-history; it is not yet saved. Progress pauses when power is disconnected.
-The display uses a 160x85 RGB565 canvas scaled 2x to avoid a full-size framebuffer.
+## What's new
+- Stable generated name, background, cloak color and four personality traits:
+  courage, curiosity, caution and greed.
+- Needs- and trait-based autonomous goals, plus terrain-aware route choice.
+- Coordinate-specific location names, with Hearthhaven as home.
+- Wildlife encounters and optional ruin exploration, with risks and rewards.
+- Separate weapon and armor progression, charms with passive effects, relics.
+  Villages purchase affordable upgrades automatically; relics improve charms.
+  Leaf charms aid foraging, bone charms aid combat, Moonstones aid rest.
+- Latest 12 event entries persist (five displayed), including day and location
+  internally. Ruin count measures entries, not unique places discovered.
+- New character/equipment screens, walking poses and campfire sprite.
+
+## Persistence
+v0.2 reads and validates the v0.1 state, retains its seed, RNG, location,
+statistics and gear (mapped to both weapon and armor), and writes a distinct
+state2 key. The original v0.1 key is left intact. The stored state is 256 bytes
+on the tested layout. Periodic saves occur approximately once a minute;
+sudden power loss can lose recent progress. If the newer state is invalid it
+can recover the old v0.1 checkpoint if available. If neither is valid it starts
+a new adventure. Progress pauses while power is disconnected.
 
 ## Tests
     g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/world_test.cpp -o /tmp/adventure-test

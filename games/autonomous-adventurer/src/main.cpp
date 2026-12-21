@@ -24,14 +24,8 @@ bool storage=false, dirty=false;
 uint8_t view=0;
 uint32_t lastTick=0,lastSave=0,lastFrame=0,changed=0,pressedAt=0;
 bool raw=false, stable=false, armed=false;
+uint8_t pressedEncounter=None;
 constexpr uint16_t INK=0x10A3, WHITE=0xEF5A, GOLD=0xFDC7, GREEN=0x6D69, RED=0xEAA7, MUTED=0x8C92, BLUE=0x42D1;
-uint8_t history[6]={Awoke,Awoke,Awoke,Awoke,Awoke,Awoke};
-uint8_t count=0;
-void record() {
-    if(count<6) ++count;
-    for(int i=5;i>0;--i) history[i]=history[i-1];
-    history[0]=game.event;
-}
 void label(int x,int y,const char *s,uint16_t c=WHITE) {
     frame.setCursor(x,y); frame.setTextColor(c); frame.print(s);
 }
@@ -40,7 +34,7 @@ void bar(int x,int y,int w,int n,int max,uint16_t color) {
     frame.fillRect(x,y,w*n/max,4,color);
 }
 void save() {
-    if(storage && dirty && prefs.putBytes("state",&game,sizeof(game))==sizeof(game)) dirty=false;
+    if(storage && dirty && prefs.putBytes("state2",&game,sizeof(game))==sizeof(game)) dirty=false;
 }
 void tree(int x,int y,uint16_t color) {
     frame.fillRect(x-1,y-1,3,7,0x82E5);
@@ -48,11 +42,19 @@ void tree(int x,int y,uint16_t color) {
     frame.fillTriangle(x,y-9,x-8,y+4,x+8,y+4,color);
 }
 void hero(int x,int y) {
-    frame.fillRect(x-3,y-4,7,8,0xB316);
+    static const uint16_t cloaks[]={0xB316,0x2D0C,0x9A83,0x4AB7,0xB44C,0xA93A};
+    uint16_t cloak=cloaks[hash(game.seed)%6];
+    uint16_t armor=game.armor>=3?0xAD75:cloak;
+    frame.fillRect(x-6,y+8,13,2,0x2945);
+    frame.fillRect(x-3,y-4,7,8,armor);
     frame.fillRect(x-3,y-9,7,5,0xF5D2);
     frame.fillRect(x-4,y-10,9,2,0x8307);
-    frame.fillRect(x-3,y+4,2,4,0xB536); frame.fillRect(x+2,y+4,2,4,0xB536);
-    frame.drawLine(x+4,y+2,x+8,y-4,WHITE);
+    frame.drawPixel(x+2,y-7,INK);
+    bool stride=game.goal!=Rest&&((millis()/300)%2);
+    frame.fillRect(x-3-(stride?1:0),y+4,2,4,0xB536);
+    frame.fillRect(x+2+(stride?1:0),y+4,2,4,0xB536);
+    if(game.weapon)frame.drawLine(x+4,y+2,x+8,y-4,WHITE);
+    else frame.drawLine(x+4,y+4,x+6,y-2,0xB44C);
     frame.fillRect(x-6,y-2,3,6,0x9B05);
 }
 void scene() {
@@ -80,8 +82,15 @@ void scene() {
         }else if(t==Marsh)frame.fillRect(x-4,y,8,2,BLUE);
         else frame.drawLine(x,y,x+3,y-2,GREEN);
     }
-    hero(80,46 + ((millis()/300)%2));
-    label(3,14,terrainName(t),WHITE);
+    if(game.goal==Rest){
+        int f=millis()/200%3;
+        frame.fillRect(92,52,12,2,0x82E5);
+        frame.fillTriangle(94,52,98,42-f,102,52,RED);
+        frame.fillTriangle(96,52,99,46+f,101,52,GOLD);
+    }
+    hero(80,46);
+    char place[45];location(game,place,sizeof place);
+    frame.fillRect(0,13,160,9,INK);label(3,14,place,WHITE);
 }
 void mapView(){
     const uint16_t colors[]={0x2385,0x7588,0x3C4D,0x9C45,0x8B6A,0xD4A7};
@@ -96,22 +105,57 @@ void mapView(){
     frame.fillCircle(4+4*17+8,15+2*8+3,2,WHITE);
 }
 void journal(){
-    for(int i=0;i<count && i<5;i++) label(3,14+i*8,eventName(history[i]),i?MUTED:WHITE);
+    char b[40];
+    for(int i=0;i<game.journalCount&&i<5;i++){
+        snprintf(b,sizeof b,"%lu %.20s",(unsigned long)game.journal[i].day,eventName(game.journal[i].event));
+        label(3,14+i*8,b,i?MUTED:WHITE);
+    }
+}
+void character(){
+    char b[40];name(game,b,sizeof b);label(3,14,b,GOLD);
+    label(3,23,background(game),MUTED);
+    snprintf(b,sizeof b,"Courage %u  Curiosity %u",trait(game.seed,Courage),trait(game.seed,Curiosity));label(3,33,b);
+    snprintf(b,sizeof b,"Caution %u   Greed %u",trait(game.seed,Caution),trait(game.seed,Greed));label(3,42,b);
+    snprintf(b,sizeof b,"Wins %u  Relics %u",game.victories,game.relics);label(3,51,b,GREEN);
+}
+void equipment(){
+    char b[40];
+    snprintf(b,sizeof b,"Weapon: %s",weaponName(game.weapon));label(3,14,b,GOLD);
+    snprintf(b,sizeof b,"Armor: %s",armorName(game.armor));label(3,24,b);
+    snprintf(b,sizeof b,"Charm: %s",charmName(game.charm));label(3,34,b);
+    snprintf(b,sizeof b,"Relics %u  Ruins %u",game.relics,game.discoveries);label(3,44,b,MUTED);
+}
+void encounterView(){
+    char b[40];frame.fillRect(5,14,150,60,INK);
+    frame.drawRect(5,14,150,60,GOLD);
+    label(10,19,game.encounter==Wildlife?"Wild beast ahead!":"An ancient ruin",GOLD);
+    label(10,30,game.encounter==Wildlife?"Fight or slip away?":"Enter or walk past?");
+    label(12,43,game.decision==0?">":" ",GOLD);
+    label(24,43,game.encounter==Wildlife?"Fight":"Enter",game.decision==0?WHITE:MUTED);
+    label(12,53,game.decision==1?">":" ",GOLD);
+    label(24,53,game.encounter==Wildlife?"Avoid":"Leave",game.decision==1?WHITE:MUTED);
+    snprintf(b,sizeof b,"Auto in ~%us",game.wait*3);
+    label(77,64,b,MUTED);
 }
 void draw(){
     if(!frame.getBuffer())return;
-    frame.fillScreen(INK); frame.setTextSize(1); frame.setTextWrap(false);
-    char b[40];
+    frame.fillScreen(INK);frame.setTextSize(1);frame.setTextWrap(false);
+    char b[48];
     snprintf(b,sizeof b,"D%lu  Lv%u  G%u  F%u",(unsigned long)game.day,game.level,game.gold,game.food);
     label(3,2,b,GOLD);
-    if(view==0)scene(); else if(view==1)mapView(); else journal();
-    snprintf(b,sizeof b,"HP %u/%u",game.hp,game.maxHP); label(3,59,b);
-    bar(65,61,46,game.hp,game.maxHP,game.hp<8?RED:GREEN);
-    snprintf(b,sizeof b,"Gear %u",game.gear);label(115,59,b,MUTED);
-    label(3,68,view==0?eventName(game.event):view==1?"World map / gold=self":"Recent journal",WHITE);
-    frame.fillRect(0,77,160,8,0x2948);
-    label(2,77,intentName(game.intent),GOLD);
-    label(94,77,(millis()/3000)%2?"Hold: goal":"Tap: view",WHITE);
+    if(game.encounter!=None){
+        encounterView();
+        frame.fillRect(0,77,160,8,0x2948);label(2,77,"Tap: pick   Hold: confirm");
+    }else{
+        if(view==0)scene();else if(view==1)mapView();else if(view==2)character();else if(view==3)equipment();else journal();
+        snprintf(b,sizeof b,"HP %u/%u",game.hp,game.maxHP);label(3,59,b);
+        bar(65,61,46,game.hp,game.maxHP,game.hp<8?RED:GREEN);
+        snprintf(b,sizeof b,"XP %u",game.xp);label(115,59,b,MUTED);
+        label(3,68,view==0?eventName(game.event):view==1?"Map / gold=self":view==2?"Character":view==3?"Equipment":"Recent journal",WHITE);
+        frame.fillRect(0,77,160,8,0x2948);
+        label(2,77,(millis()/3000)%2?intentName(game.intent):goalName(game.goal),GOLD);
+        label(94,77,(millis()/3000)%2?"Hold: goal":"Tap: view",WHITE);
+    }
     static uint16_t row[320];
     uint16_t *p=frame.getBuffer();
     for(int y=0;y<85;y++){
@@ -131,11 +175,17 @@ void updateButton(uint32_t now){
     if(r!=raw){raw=r;changed=now;}
     if(now-changed<30||stable==raw)return;
     stable=raw;
-    if(stable){pressedAt=now;armed=true;}
+    if(stable){pressedAt=now;armed=true;pressedEncounter=game.encounter;}
     else if(armed){
         armed=false;
-        if(now-pressedAt>=650){cycleIntent(game);dirty=true;}
-        else view=(view+1)%3;
+        if(pressedEncounter==game.encounter){
+            if(game.encounter!=None){
+                if(now-pressedAt>=650)resolve(game,game.decision==0);
+                else game.decision=1-game.decision;
+                dirty=true;
+            }else if(now-pressedAt>=650){cycleIntent(game);dirty=true;}
+            else view=(view+1)%5;
+        }
         draw();
     }
 }
@@ -151,14 +201,20 @@ void setup(){
     tft.init(170,320);tft.setRotation(1);tft.invertDisplay(TFT_INVERT);
     tft.fillScreen(INK);digitalWrite(BL_PIN,HIGH);
     storage=prefs.begin("adventurer",false);
-    if(storage&&prefs.getBytesLength("state")==sizeof(game))prefs.getBytes("state",&game,sizeof(game));
-    if(!valid(game)){game=fresh(esp_random());dirty=true;save();}
-    record();draw();lastTick=lastSave=lastFrame=millis();
-    Serial.println("Adventurer: tap to change view, hold 650ms to change intent.");
+    if(storage&&prefs.getBytesLength("state2")==sizeof(game))prefs.getBytes("state2",&game,sizeof(game));
+    if(!valid(game)){
+        LegacyState old{};
+        if(storage&&prefs.getBytesLength("state")==sizeof(old))prefs.getBytes("state",&old,sizeof(old));
+        if(legacyValid(old)){game=migrate(old);Serial.println("Migrated v0.1 save.");}
+        else game=fresh(esp_random());
+        dirty=true;save();
+    }
+    draw();lastTick=lastSave=lastFrame=millis();
+    Serial.println("Adventurer v0.2: tap to change view, hold 650ms for advice. Encounters: tap selects, hold confirms.");
 }
 void loop(){
     uint32_t now=millis();updateButton(now);
-    if(now-lastTick>=3000){lastTick=now;tick(game);record();dirty=true;
+    if(now-lastTick>=3000){lastTick=now;tick(game);dirty=true;
         Serial.printf("Day %lu: %s\n",(unsigned long)game.day,eventName(game.event));}
     if(now-lastSave>=60000){lastSave=now;save();}
     if(now-lastFrame>=450){lastFrame=now;draw();}
