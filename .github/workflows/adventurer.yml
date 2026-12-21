@@ -1,0 +1,32 @@
+name: Autonomous Adventurer
+on:
+  push:
+    paths:
+      - 'games/autonomous-adventurer/**'
+      - '.github/workflows/adventurer.yml'
+  pull_request:
+    paths:
+      - 'games/autonomous-adventurer/**'
+      - '.github/workflows/adventurer.yml'
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: games/autonomous-adventurer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test simulation
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/world_test.cpp -o /tmp/adventure-test
+          /tmp/adventure-test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install platformio
+      - run: pio run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: autonomous-adventurer-ideaspark19
+          path: games/autonomous-adventurer/.pio/build/ideaspark_19/firmware.bin

@@ -1,11 +1,13 @@
 # ESP32 Games
 
-A collection of original, standalone one-button games for IdeaSpark ESP32 boards. Each game has its own firmware project, hardware configuration, tests and development notes.
+Original, standalone single-button games for the IdeaSpark ESP32. Each project
+has its own firmware, hardware profile, tests and development handoff.
 
 | Game | Status |
 | --- | --- |
-| Autonomous Adventurer | First prototype in development |
+| [Autonomous Adventurer](games/autonomous-adventurer) | v0.1 prototype |
 | Pocket Fishing | Planned |
 | Nomad | Planned |
 
-Games are developed individually. No additional electronics, SD card or network connection are required for the initial projects.
+Development proceeds one game at a time. Target hardware: IdeaSpark ESP32
+1.9-inch 170x320 TFT. No extra components, SD card or internet required.
