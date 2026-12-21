@@ -46,8 +46,8 @@ public class MainActivity extends Activity {
         button(controls,"Pair",v->startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         disconnect=button(controls,"Disconnect",v->close("Disconnected. Cached adventure is available."));
         LinearLayout tabs=row(root);
-        button(tabs,"Adventure",v->{page=0;render();});button(tabs,"Journal",v->{page=1;render();});
-        button(tabs,"Expedition",v->{page=2;render();});button(tabs,"World",v->{page=3;render();});
+        button(tabs,"Hero",v->{page=0;render();});button(tabs,"Journal",v->{page=1;render();});
+        button(tabs,"Quest",v->{page=2;render();});button(tabs,"World",v->{page=3;render();});button(tabs,"Life",v->{page=4;render();});
         ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body);
         render();handler.post(poll);
@@ -77,17 +77,18 @@ public class MainActivity extends Activity {
         if(page==2){renderRuin();return;}
         if(!state.has("name")){line("No adventure synchronized yet.",18,INK);line("Pair Pocket Adventurer, then connect to read your character.",15,MUTED);return;}
         if(page==3){renderWorld();return;}
+        if(page==4){renderLife();return;}
         if(page==1){
             section("Travel journal");
             JSONArray j=state.optJSONArray("journal");if(j!=null)for(int i=0;i<j.length();i++)line(j.optString(i),16,INK);
             return;
         }
-        line(s("name"),26,GOLD);line(s("background")+" • Level "+s("level")+" • Day "+s("day"),15,MUTED);
+        line(s("name"),26,GOLD);if(state.has("generation"))line(s("title")+" • Age "+s("age")+" • Generation "+s("generation"),16,GOLD);line(s("background")+" • Level "+s("level")+" • Day "+s("day"),15,MUTED);
         line(s("location"),19,INK);line(s("season")+" • "+s("weather")+" • "+s("temperature")+" °C",14,GOLD);line(s("event")+" / "+s("goal"),15,MUTED);
         line("HP "+s("hp")+"/"+s("maxHP")+"    XP "+s("xp")+"    Gold "+s("gold")+"    Food "+s("food"),17,INK);
         ProgressBar hp=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);hp.setMax(state.optInt("maxHP",1));hp.setProgress(state.optInt("hp"));body.addView(hp);
         section("Local atlas");body.addView(new WorldView(),new LinearLayout.LayoutParams(-1,dp(246)));
-        line("Forest · Plains · Marsh · Hills · Ruins · Village",12,MUTED);
+        line("Forest · Plains · Marsh · Hills · Ruins · Village • Green outline: estate",12,MUTED);
         section("Equipment");
         line(state.optString("weaponTitle",s("weapon"))+" • "+s("weaponCondition")+"% condition",17,INK);
         line(state.optString("armorTitle",s("armor"))+" • "+s("armorCondition")+"% condition",17,INK);
@@ -101,12 +102,39 @@ public class MainActivity extends Activity {
         r=row(body);button(r,"Save now",v->send("SAVE")).setEnabled(connected);button(r,"Refresh",v->send("GET")).setEnabled(connected);
         if(pending()!=0){line(Challenge.NAMES[kind()]+" awaits your expedition.",18,GOLD);button(row(body),"Open expedition",v->{page=2;render();});}
     }
-    void advice(LinearLayout r,String l,int n){button(r,l,v->send("ADVICE "+n)).setEnabled(connected&&(n!=4||pending()==0));}
+    void advice(LinearLayout r,String l,int n){button(r,l,v->send("ADVICE "+n)).setEnabled(connected&&state.optInt("retired")==0&&(n!=4||pending()==0));}
+    void renderLife(){
+        section("A life worth following");
+        if(!state.has("generation")){line("Update the ESP32 to v0.7 to unlock the lifetime journal.",16,MUTED);return;}
+        line(s("name"),25,GOLD);line(s("title")+" • Age "+s("age")+" • Generation "+s("generation"),17,INK);
+        if(state.optInt("retired")==1)line("Retired at home. "+(pending()!=0?"A pending expedition must be claimed before succession.":"The next heir will begin after five in-game days."),15,GOLD);
+        section("Ambition");
+        line(s("ambition")+" ("+s("ambitionProgress")+"/"+s("ambitionTarget")+")",17,INK);
+        line("Ambitions achieved: "+s("ambitionsDone"),14,MUTED);
+        section("Estate & companions");
+        line(s("home")+" • "+s("homeX")+", "+s("homeY"),18,GOLD);
+        line("Pet: "+s("pet")+" • Bond "+s("petBond")+"/100",16,INK);
+        line("Traveling companion: "+s("companion"),16,INK);
+        section("Legacy choices");
+        line("A year lasts 120 simulated days. Retirement becomes available at age 50.",14,MUTED);
+        if(state.optInt("retireAdvice")==1)line("Retirement suggested. Your adventurer is traveling home.",14,GOLD);
+        button(row(body),"Suggest retirement",v->new AlertDialog.Builder(this).setTitle("Suggest retirement?").setMessage("Your adventurer will make their way home. Existing expeditions remain available.").setNegativeButton("Cancel",null).setPositiveButton("Suggest",(a,b)->send("RETIRE")).show()).setEnabled(connected&&state.optInt("retireEligible")==1&&state.optInt("retired")==0);
+        button(row(body),"Begin next generation",v->new AlertDialog.Builder(this).setTitle("Begin a new life?").setMessage("Archive the retired adventurer and begin their trained successor. The world and estate stay.").setNegativeButton("Cancel",null).setPositiveButton("Begin",(a,b)->send("HEIR")).show()).setEnabled(connected&&state.optInt("successorReady")==1);
+        section("Lifetime milestones");JSONArray marks=state.optJSONArray("life");
+        if(marks!=null)for(int i=0;i<marks.length();i++){JSONObject m=marks.optJSONObject(i);if(m!=null)line("G"+m.optInt("generation")+" D"+m.optLong("day")+" · "+m.optString("event"),15,INK);}
+        section("Family chronicle");JSONArray past=state.optJSONArray("legacy");
+        if(past==null||past.length()==0)line("No retired adventurers yet.",15,MUTED);
+        else for(int i=0;i<past.length();i++){JSONObject r=past.optJSONObject(i);if(r==null)continue;
+            line(r.optString("name")+" • Generation "+r.optInt("generation"),19,GOLD);
+            line("Age "+r.optInt("age")+" · Level "+r.optInt("level")+" · Days "+r.optLong("start")+"–"+r.optLong("end"),15,MUTED);
+            line("Victories "+r.optInt("wins")+" · Relics "+r.optInt("relics")+" · Quests "+r.optInt("quests")+" · Ambitions "+r.optInt("ambitions"),14,INK);
+        }
+    }
     void renderWorld(){
         section("Living world");line(s("season")+" / "+s("weather")+" / "+s("temperature")+" °C",17,INK);
-        line("Quests fulfilled "+s("questsDone")+"   NPCs met "+s("met"),14,MUTED);line("Traveling companion: "+s("companion"),16,INK);
+        line("Quests fulfilled "+s("questsDone")+"   NPCs met "+s("met")+"   Chains "+s("chainsDone"),14,MUTED);line("Traveling companion: "+s("companion"),16,INK);
         section("Active quest");
-        if(state.optInt("questActive")==1){line(s("quest"),18,INK);line(s("questProgress")+"/"+s("questTarget")+" • Return to "+s("questX")+", "+s("questY"),15,GOLD);}
+        if(state.optInt("questActive")==1){line(s("quest")+(state.optInt("chainStage")>0?" • Stage "+s("chainStage")+"/3":""),18,INK);line(s("questProgress")+"/"+s("questTarget")+" • Return to "+s("questX")+", "+s("questY"),15,GOLD);}
         else line("No current quest.",15,MUTED);
         section("Settlements & relationships");JSONArray towns=state.optJSONArray("towns");
         if(towns==null||towns.length()==0){line("Your adventurer has not visited a recorded settlement yet.",15,MUTED);return;}
@@ -197,6 +225,10 @@ public class MainActivity extends Activity {
                 if(t==0||t==3){android.graphics.Path shape=new android.graphics.Path();shape.moveTo(cx,cy-cell*.32f);shape.lineTo(cx-cell*.26f,cy+cell*.25f);shape.lineTo(cx+cell*.26f,cy+cell*.25f);shape.close();c.drawPath(shape,p);}
                 else if(t==4||t==5){c.drawRect(cx-cell*.2f,cy-cell*.2f,cx+cell*.2f,cy+cell*.25f,p);}
                 else if(t==2){c.drawLine(x+cell*.18f,cy,x+cell*.82f,cy,p);}
+            }
+            if(state.optInt("homeLevel")>0){
+                int hx=state.optInt("homeX")-state.optInt("x")+4,hy=state.optInt("homeY")-state.optInt("y")+4;
+                if(hx>=0&&hx<9&&hy>=0&&hy<9){p.setColor(0xffC4E7AC);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));c.drawRect(ox+hx*cell+3,hy*cell+3,ox+(hx+1)*cell-3,(hy+1)*cell-3,p);}
             }
             p.setColor(GOLD);p.setStrokeWidth(dp(3));p.setStyle(Paint.Style.STROKE);c.drawRect(ox+4*cell+1,4*cell+1,ox+5*cell-1,5*cell-1,p);
         }

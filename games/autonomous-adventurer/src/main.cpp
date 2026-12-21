@@ -47,15 +47,15 @@ void bar(int x,int y,int w,int n,int max,uint16_t color) {
 bool save() {
     if(!storage)return false;
     if(!dirty)return true;
-    if(prefs.putBytes("state6",&game,sizeof(game))!=sizeof(game))return false;
+    if(prefs.putBytes("state7",&game,sizeof(game))!=sizeof(game))return false;
     dirty=false;savedPending=game.pending.id;return true;
 }
 void sendSnapshot(){
     if(game.pending.id!=savedPending&&!save()){bt.println("ERR|Expedition save failed; retry");return;}
     char n[32],loc[48],b[900];name(game,n,sizeof n);location(game,loc,sizeof loc);
-    String msg;msg.reserve(4400);
+    String msg;msg.reserve(6800);
     snprintf(b,sizeof b,R"JSON({"v":3,"world":%lu,"name":"%s","background":"%s","location":"%s","day":%lu,"x":%ld,"y":%ld,"level":%u,"hp":%u,"maxHP":%u,"xp":%u,"gold":%u,"food":%u,"weapon":"%s","armor":"%s","charm":"%s","goal":"%s","advice":"%s","event":"%s","courage":%u,"curiosity":%u,"caution":%u,"greed":%u,"wins":%u,"relics":%u,"ruins":%u,"avoids":%u,)JSON",
-        (unsigned long)game.seed,n,background(game),loc,(unsigned long)game.day,(long)game.x,(long)game.y,game.level,game.hp,game.maxHP,game.xp,game.gold,game.food,weaponName(game.weapon),armorName(game.armor),charmName(game.charm),goalName(game.goal),intentName(game.intent),eventName(game.event),trait(game.seed,Courage),trait(game.seed,Curiosity),trait(game.seed,Caution),trait(game.seed,Greed),game.victories,game.relics,game.discoveries,game.avoids);
+        (unsigned long)game.seed,n,background(game),loc,(unsigned long)game.day,(long)game.x,(long)game.y,game.level,game.hp,game.maxHP,game.xp,game.gold,game.food,weaponName(game.weapon),armorName(game.armor),charmName(game.charm),goalName(game.goal),intentName(game.intent),eventName(game.event),trait(game,Courage),trait(game,Curiosity),trait(game,Caution),trait(game,Greed),game.victories,game.relics,game.discoveries,game.avoids);
     msg+=b;msg+=R"JSON("map":")JSON";
     for(int y=-4;y<=4;y++)for(int x=-4;x<=4;x++)msg+=char('0'+terrain(game.seed,game.x+x,game.y+y));
     msg+=R"JSON(","journal":[)JSON";
@@ -67,7 +67,7 @@ void sendSnapshot(){
     // Preserve the existing protocol shape for maze compatibility, add versioned fields.
     msg+=b;msg.remove(msg.length()-1);
     char w[48],a[48];itemName(game,true,w,sizeof w);itemName(game,false,a,sizeof a);
-    snprintf(b,sizeof b,R"JSON(,"release":6,"kind":%u,"attack":%u,"defense":%u,"season":"%s","weather":"%s","temperature":%d,"weaponTitle":"%s","armorTitle":"%s","weaponCondition":%u,"armorCondition":%u,"weaponQuality":%u,"armorQuality":%u,"weaponDay":%lu,"armorDay":%lu,"questsDone":%u,"met":%u,"questActive":%u,"quest":"%s","questProgress":%u,"questTarget":%u,"questX":%ld,"questY":%ld,"towns":[)JSON",game.challenge.type,game.challenge.attack,game.challenge.armor,seasonName(season(game)),weatherName(weather(game)),temperature(game),w,a,game.weaponCondition,game.armorCondition,game.weaponQuality,game.armorQuality,(unsigned long)game.weaponDay,(unsigned long)game.armorDay,game.questsDone,game.met,game.quest.active,questName(game.quest.kind),game.quest.progress,game.quest.target,(long)game.quest.x,(long)game.quest.y);
+    snprintf(b,sizeof b,R"JSON(,"release":7,"kind":%u,"attack":%u,"defense":%u,"season":"%s","weather":"%s","temperature":%d,"weaponTitle":"%s","armorTitle":"%s","weaponCondition":%u,"armorCondition":%u,"weaponQuality":%u,"armorQuality":%u,"weaponDay":%lu,"armorDay":%lu,"questsDone":%u,"met":%u,"questActive":%u,"quest":"%s","questProgress":%u,"questTarget":%u,"questX":%ld,"questY":%ld,"towns":[)JSON",game.challenge.type,game.challenge.attack,game.challenge.armor,seasonName(season(game)),weatherName(weather(game)),temperature(game),w,a,game.weaponCondition,game.armorCondition,game.weaponQuality,game.armorQuality,(unsigned long)game.weaponDay,(unsigned long)game.armorDay,game.questsDone,game.met,game.quest.active,questName(game.quest.kind),game.quest.progress,game.quest.target,(long)game.quest.x,(long)game.quest.y);
     msg+=b;
     for(unsigned i=0;i<game.townCount;i++){
         auto &t=game.towns[i];char town[28],npc[40];settlementName(game,t.x,t.y,town,sizeof town);npcName(game,t.x,t.y,npc,sizeof npc);
@@ -75,7 +75,18 @@ void sendSnapshot(){
     }
     msg+="]";
     char companion[40]="None";if(game.companionActive)npcName(game,game.companionX,game.companionY,companion,sizeof companion);
-    snprintf(b,sizeof b,R"JSON(,"companion":"%s"})JSON",companion);msg+=b;bt.println(msg);
+    char pet[40];petName(game,pet,sizeof pet);
+    snprintf(b,sizeof b,R"JSON(,"companion":"%s","generation":%u,"age":%u,"title":"%s","ambition":"%s","ambitionProgress":%u,"ambitionTarget":%u,"ambitionsDone":%u,"home":"%s","homeLevel":%u,"homeX":%ld,"homeY":%ld,"pet":"%s","petBond":%u,"retired":%u,"retireEligible":%u,"retireAdvice":%u,"successorReady":%u,"chainStage":%u,"chainsDone":%u,"legacy":[)JSON",companion,game.generation,age(game),title(game),ambitionName(game.ambition),game.ambitionProgress,game.ambitionTarget,game.ambitionsDone,homeName(game.homeLevel),game.homeLevel,(long)game.homeX,(long)game.homeY,pet,game.petBond,game.retired,retireEligible(game),game.retireAdvice,successionReady(game),game.chainStage,game.chainsDone);msg+=b;
+    for(unsigned i=0;i<game.legacyCount;i++){
+        const auto &r=game.legacy[i];char who[32];identityName(r.identity,game.seed,who,sizeof who);
+        snprintf(b,sizeof b,R"JSON(%s{"name":"%s","generation":%u,"start":%lu,"end":%lu,"age":%u,"level":%u,"wins":%u,"relics":%u,"quests":%u,"ambitions":%u})JSON",i?",":"",who,r.generation,(unsigned long)r.startDay,(unsigned long)r.endDay,r.age,r.level,r.wins,r.relics,r.quests,r.ambitions);msg+=b;
+    }
+    msg+="],\"life\":[";
+    for(unsigned i=0;i<game.lifeCount;i++){
+        const auto &r=game.life[i];const char *description=r.event==AmbitionFulfilled?ambitionName(r.value):eventName(r.event);
+        snprintf(b,sizeof b,R"JSON(%s{"day":%lu,"generation":%u,"event":"%s","value":%u})JSON",i?",":"",(unsigned long)r.day,r.generation,description,r.value);msg+=b;
+    }
+    msg+="]}";bt.println(msg);
 }
 bool parseU32(const char *s,uint32_t &n){
     if(!*s)return false;
@@ -88,10 +99,23 @@ void handleCommand(char *line){
     if(!strcmp(line,"SAVE")){
         bt.println(save()?"OK|Saved":"ERR|Save failed");return;
     }
+    if(!strcmp(line,"RETIRE")){
+        if(game.retired||!retireEligible(game)){bt.println("ERR|Retirement advice is available at age 50");return;}
+        State before=game;game.retireAdvice=1;game.intent=Explore;dirty=true;
+        if(!save()){game=before;dirty=true;bt.println("ERR|Save failed; retry");return;}
+        bt.println("OK|Retirement advice received");sendSnapshot();return;
+    }
+    if(!strcmp(line,"HEIR")){
+        State before=game;
+        if(!succeed(game)){bt.println("ERR|Retire and finish the expedition first");return;}
+        dirty=true;if(!save()){game=before;dirty=true;bt.println("ERR|Save failed; retry");return;}
+        bt.println("OK|Successor begins");sendSnapshot();return;
+    }
     if(!strncmp(line,"ADVICE ",7)){
         uint32_t n;if(!parseU32(line+7,n)||n>SeekTown){bt.println("ERR|Unknown advice");return;}
         if(n==SeekRuins&&game.pending.id){bt.println("ERR|Finish the active ruin first");return;}
-        game.intent=n;dirty=true;bt.println("OK|Advice received");sendSnapshot();return;
+        if(game.retired){bt.println("ERR|Your adventurer has retired");return;}
+        game.intent=n;if(n==Explore)game.retireAdvice=0;dirty=true;bt.println("OK|Advice received");sendSnapshot();return;
     }
     if(!strncmp(line,"COMPLETE ",9)){
         char *id=line+9,*seed=strchr(id,' ');
@@ -133,6 +157,7 @@ void mapView(){
         Terrain t=terrain(game.seed,game.x+x,game.y+y);
         frame.fillRect(px,py,16,7,colors[t]);
         if(t==Town) frame.fillRect(px+6,py+2,4,4,WHITE);
+        if(game.homeLevel&&game.x+x==game.homeX&&game.y+y==game.homeY)frame.drawRect(px+2,py,12,7,GREEN);
         if(t==Ruins) frame.drawPixel(px+8,py+3,INK);
     }
     frame.drawRect(4+4*17,15+2*8,16,7,GOLD);
@@ -148,8 +173,8 @@ void journal(){
 void character(){
     char b[40];name(game,b,sizeof b);label(3,14,b,GOLD);
     label(3,23,background(game),MUTED);
-    snprintf(b,sizeof b,"Courage %u  Curiosity %u",trait(game.seed,Courage),trait(game.seed,Curiosity));label(3,33,b);
-    snprintf(b,sizeof b,"Caution %u   Greed %u",trait(game.seed,Caution),trait(game.seed,Greed));label(3,42,b);
+    snprintf(b,sizeof b,"Courage %u  Curiosity %u",trait(game,Courage),trait(game,Curiosity));label(3,33,b);
+    snprintf(b,sizeof b,"Caution %u   Greed %u",trait(game,Caution),trait(game,Greed));label(3,42,b);
     snprintf(b,sizeof b,"Wins %u  Relics %u",game.victories,game.relics);label(3,51,b,GREEN);
 }
 void equipment(){
@@ -165,6 +190,13 @@ void worldInfo(){
     if(game.quest.active){label(3,35,questName(game.quest.kind));snprintf(b,sizeof b,"%u/%u at %ld,%ld",game.quest.progress,game.quest.target,(long)game.quest.x,(long)game.quest.y);label(3,45,b,GREEN);}
     else label(3,35,"No active quest");
     if(game.pending.id)label(3,52,miniName(game.challenge.type),GOLD);
+}
+void lifeView(){
+    char b[48];snprintf(b,sizeof b,"Gen %u  Age %u",game.generation,age(game));label(3,14,b,GOLD);
+    label(3,23,title(game));
+    snprintf(b,sizeof b,"%s %u/%u",ambitionName(game.ambition),game.ambitionProgress,game.ambitionTarget);label(3,33,b,GREEN);
+    snprintf(b,sizeof b,"%s (%ld,%ld)",homeName(game.homeLevel),(long)game.homeX,(long)game.homeY);label(3,42,b);
+    petName(game,b,sizeof b);label(3,51,b,MUTED);
 }
 void encounterView(){
     char b[40];frame.fillRect(5,14,150,60,INK);
@@ -193,11 +225,11 @@ void draw(){
         encounterView();
         frame.fillRect(0,77,160,8,0x2948);label(2,77,"Tap: pick   Hold: confirm");
     }else{
-        if(view==0)scene();else if(view==1)mapView();else if(view==2)character();else if(view==3)equipment();else if(view==4)journal();else worldInfo();
+        if(view==0)scene();else if(view==1)mapView();else if(view==2)character();else if(view==3)equipment();else if(view==4)journal();else if(view==5)worldInfo();else lifeView();
         snprintf(b,sizeof b,"HP %u/%u",game.hp,game.maxHP);label(3,59,b);
         bar(65,61,46,game.hp,game.maxHP,game.hp<8?RED:GREEN);
         snprintf(b,sizeof b,"XP %u",game.xp);label(115,59,b,MUTED);
-        label(3,68,game.pending.id&&view==0?"Expedition on phone":view==0?eventName(game.event):view==1?"Map / gold=self":view==2?"Character":view==3?"Equipment":view==4?"Recent journal":"World and quest",WHITE);
+        label(3,68,game.pending.id&&view==0?"Expedition on phone":view==0?eventName(game.event):view==1?"Map / gold=self":view==2?"Character":view==3?"Equipment":view==4?"Recent journal":view==5?"World and quest":"Life and legacy",WHITE);
         frame.fillRect(0,77,160,8,0x2948);
         label(2,77,(millis()/3000)%2?intentName(game.intent):goalName(game.goal),GOLD);
         label(94,77,(millis()/3000)%2?"Hold: goal":"Tap: view",WHITE);
@@ -231,8 +263,8 @@ void updateButton(uint32_t now){
                 if(now-pressedAt>=650){uint32_t old=game.pending.id;resolve(game,game.decision==0);if(old!=game.pending.id){dirty=true;save();}}
                 else game.decision=1-game.decision;
                 dirty=true;
-            }else if(now-pressedAt>=650){cycleIntent(game);dirty=true;}
-            else view=(view+1)%6;
+            }else if(now-pressedAt>=650){if(!game.retired){cycleIntent(game);dirty=true;}}
+            else view=(view+1)%7;
         }
         draw();
     }
@@ -249,15 +281,18 @@ void setup(){
     tft.init(170,320);tft.setRotation(1);tft.invertDisplay(TFT_INVERT);
     tft.fillScreen(INK);digitalWrite(BL_PIN,HIGH);
     storage=prefs.begin("adventurer",false);
-    if(storage&&prefs.getBytesLength("state6")==sizeof(game))prefs.getBytes("state6",&game,sizeof(game));
+    if(storage&&prefs.getBytesLength("state7")==sizeof(game))prefs.getBytes("state7",&game,sizeof(game));
     if(!valid(game)){
+        StateV6 v6{};
+        if(storage&&prefs.getBytesLength("state6")==sizeof(v6))prefs.getBytes("state6",&v6,sizeof(v6));
         StateV3 v3{};
         if(storage&&prefs.getBytesLength("state3")==sizeof(v3))prefs.getBytes("state3",&v3,sizeof(v3));
         StateV2 v2{};
         if(storage&&prefs.getBytesLength("state2")==sizeof(v2))prefs.getBytes("state2",&v2,sizeof(v2));
         LegacyState old{};
         if(storage&&prefs.getBytesLength("state")==sizeof(old))prefs.getBytes("state",&old,sizeof(old));
-        if(validV3(v3)){game=migrateV3(v3);Serial.println("Migrated v0.3 save.");}
+        if(validV6(v6)){game=migrateV6(v6);Serial.println("Migrated v0.6 save.");}
+        else if(validV3(v3)){game=migrateV3(v3);Serial.println("Migrated v0.3 save.");}
         else if(validV2(v2)){game=migrateV2(v2);Serial.println("Migrated v0.2 save.");}
         else if(legacyValid(old)){game=migrate(old);Serial.println("Migrated v0.1 save.");}
         else game=fresh(esp_random());
@@ -270,7 +305,7 @@ void setup(){
     btReady=bt.begin("Pocket Adventurer");
     Serial.printf("Bluetooth: %s\n",btReady?"ready":"unavailable");
     draw();lastTick=lastSave=lastFrame=millis();
-    Serial.println("Adventurer v0.6: tap to change view, hold 650ms for advice. Encounters: tap selects, hold confirms.");
+    Serial.println("Adventurer v0.7: tap to change view, hold 650ms for advice. Encounters: tap selects, hold confirms.");
 }
 void loop(){
     uint32_t now=millis();updateButton(now);
@@ -278,8 +313,10 @@ void loop(){
     if(code!=shownPair){shownPair=code;pairStarted=now;draw();}
     if(code!=UINT32_MAX&&now-pairStarted>30000){pairCode.store(UINT32_MAX);bt.confirmReply(false);}
     updateBluetooth();
-    if(now-lastTick>=3000){lastTick=now;uint32_t old=game.pending.id;tick(game);dirty=true;
-        if(old!=game.pending.id)save();
+    if(now-lastTick>=3000){lastTick=now;State before=game;tick(game);dirty=true;
+        if(before.generation!=game.generation||before.retired!=game.retired){
+            if(!save()){game=before;dirty=true;}
+        }else if(before.pending.id!=game.pending.id||before.homeLevel!=game.homeLevel||before.pet!=game.pet)save();
         Serial.printf("Day %lu: %s\n",(unsigned long)game.day,eventName(game.event));}
     if(now-lastSave>=60000){lastSave=now;save();}
     if(now-lastFrame>=180){lastFrame=now;draw();}

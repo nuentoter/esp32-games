@@ -6,12 +6,12 @@
 
 namespace adventure {
 enum Terrain : uint8_t { Forest, Plains, Marsh, Hills, Ruins, Town };
-enum Event : uint8_t { Awoke, Travel, Forage, Beast, Victory, Wounded, Found, Rested, Trade, Retreat, Defeat, LevelUp, Hungry, Avoided, Relic, Upgrade, Explored, Queued, Completed, MetNPC, QuestStarted, QuestDone, Repaired, Storm, Bonded };
+enum Event : uint8_t { Awoke, Travel, Forage, Beast, Victory, Wounded, Found, Rested, Trade, Retreat, Defeat, LevelUp, Hungry, Avoided, Relic, Upgrade, Explored, Queued, Completed, MetNPC, QuestStarted, QuestDone, Repaired, Storm, Bonded, HomeBought, HomeImproved, PetAdopted, PetRetired, AmbitionFulfilled, Birthday, Retired, Successor, ChainDone };
 enum Intent : uint8_t { Explore, Recover, Supply, Return, SeekRuins, SeekTown };
 enum Encounter : uint8_t { None, Wildlife, RuinGate };
 enum Goal : uint8_t { Roam, Rest, Gather, Home, Treasure, Market };
 enum Trait : uint8_t { Courage, Curiosity, Caution, Greed };
-constexpr uint32_t MAGIC = 0x41445631, V2_MAGIC = 0x41445632, V3_MAGIC = 0x41445633, V6_MAGIC = 0x41445636;
+constexpr uint32_t MAGIC = 0x41445631, V2_MAGIC = 0x41445632, V3_MAGIC = 0x41445633, V6_MAGIC = 0x41445636, V7_MAGIC = 0x41445637;
 constexpr uint8_t JOURNAL_SIZE=12;
 
 // Frozen v0.1 NVS layout. Do not change fields or ordering.
@@ -46,7 +46,7 @@ struct Settlement {
     uint8_t stock;
 };
 struct Quest { int32_t x,y; uint8_t kind,progress,target,active; };
-struct State : StateV3 {
+struct StateV6 : StateV3 {
     Challenge challenge;
     Settlement towns[TOWN_LIMIT];
     Quest quest;
@@ -55,6 +55,24 @@ struct State : StateV3 {
     int32_t companionX,companionY;
     uint8_t companionActive;
     uint8_t townCount,weaponCondition,armorCondition,weaponQuality,armorQuality;
+};
+static_assert(sizeof(StateV6)==592,"v0.6 layout changed");
+constexpr uint8_t LEGACY_LIMIT=6, LIFE_LIMIT=16;
+enum Ambition : uint8_t { Scholar, Defender, Prosper, Helper, Homestead, Fellowship };
+struct LifeMark { uint32_t day; uint16_t generation; uint8_t event,value; };
+struct LegacyRecord {
+    uint32_t identity, startDay,endDay;
+    uint16_t generation,wins,relics,quests,ambitions;
+    uint8_t age,level,home,padding;
+};
+struct State : StateV6 {
+    uint32_t startDay,retiredDay,petDay,petSeed;
+    int32_t homeX,homeY;
+    uint16_t generation,ambitionsDone,chainsDone;
+    uint8_t traits[4],baseAge,lastAge,ambition,ambitionProgress,ambitionTarget;
+    uint8_t homeLevel,pet,petBond,retired,retireAdvice,chainStage,legacyCount,lifeCount;
+    LegacyRecord legacy[LEGACY_LIMIT];
+    LifeMark life[LIFE_LIMIT];
 };
 inline uint32_t hash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; return x ^ (x >> 16);
@@ -76,8 +94,8 @@ inline const char *terrainName(Terrain t) {
     return names[t];
 }
 inline const char *eventName(uint8_t e) {
-    static const char *names[] = {"A journey begins","On the road","Gathered food","A beast appears","Won a battle","Wounded in battle","Found a treasure","Rested at camp","Traded in town","Retreated safely","Rescued by villagers","Gained a level","Hunger takes its toll","Avoided danger","Recovered a relic","Upgraded equipment","Explored a ruin","Ruin awaits phone","Ruin completed","Met a villager","Accepted a quest","Quest fulfilled","Repaired equipment","Weather hardship","A friendship grows"};
-    return e <= Bonded ? names[e] : "Unknown";
+    static const char *names[] = {"A journey begins","On the road","Gathered food","A beast appears","Won a battle","Wounded in battle","Found a treasure","Rested at camp","Traded in town","Retreated safely","Rescued by villagers","Gained a level","Hunger takes its toll","Avoided danger","Recovered a relic","Upgraded equipment","Explored a ruin","Ruin awaits phone","Ruin completed","Met a villager","Accepted a quest","Quest fulfilled","Repaired equipment","Weather hardship","A friendship grows","Bought a home","Improved the home","Adopted a pet","Pet settled at home","Ambition achieved","Another birthday","Retired at home","A new heir begins","Quest chain complete"};
+    return e <= ChainDone ? names[e] : "Unknown";
 }
 inline const char *intentName(uint8_t i) {
     static const char *names[]={"Free roam","Rest advice","Food advice","Home advice","Ruin advice","Town advice"};
@@ -88,15 +106,65 @@ inline const char *goalName(uint8_t g) {
     return g<=Market?names[g]:"Unknown";
 }
 inline unsigned trait(uint32_t seed,Trait t) { return 1+hash(seed ^ (0xAC43U+uint32_t(t)*0x91EDU))%9; }
-inline void name(const State &s,char *out,size_t n) {
+inline uint32_t identity(const State &s){return s.generation<=1?s.seed:hash(s.seed^uint32_t(s.generation)*0x9e3779b9U);}
+inline unsigned trait(const State &s,Trait t){return s.traits[t]?s.traits[t]:trait(identity(s),t);}
+inline void identityName(uint32_t who,uint32_t family,char *out,size_t n){
     static const char *first[]={"Aldren","Mira","Rook","Iona","Brann","Sable","Edda","Corin","Vesper","Rowan","Tamsin","Orin"};
     static const char *last[]={"Ash","Thorn","Reed","Vale","Flint","Moss","Crow","Wren"};
-    uint32_t h=hash(s.seed^0xF132U);
-    snprintf(out,n,"%s %s",first[h%12],last[(h>>8)%8]);
+    snprintf(out,n,"%s %s",first[hash(who^0xF132U)%12],last[(hash(family^0xF132U)>>8)%8]);
 }
+inline void name(const State &s,char *out,size_t n){identityName(identity(s),s.seed,out,n);}
 inline const char *background(const State &s) {
     static const char *names[]={"Exiled scout","Woods keeper","Lost scholar","Farm runaway","Old apprentice","Wandering smith"};
-    return names[hash(s.seed^0x22A7U)%6];
+    return s.generation>1?"Trained successor":names[hash(s.seed^0x22A7U)%6];
+}
+inline uint8_t age(const State &s){uint32_t n=s.baseAge+(s.day-s.startDay)/120;return n>250?250:uint8_t(n);}
+inline const char* ambitionName(unsigned k){
+    static const char* a[]={"Discover relics","Defend the wilds","Build prosperity","Help settlements","Build a homestead","Find companionship"};
+    return a[k<6?k:0];
+}
+inline const char* homeName(unsigned k){static const char* a[]={"Ancestral village","Cottage","Hearth house","Manor"};return a[k<4?k:0];}
+inline const char* title(const State &s){
+    if(s.retired)return "Esteemed elder";
+    if(s.ambitionsDone>=5)return "Living legend";
+    if(s.relics>=8)return "Relic keeper";
+    if(s.victories>=15)return "Wilds defender";
+    if(s.questsDone>=6)return "Friend of villages";
+    if(s.homeLevel>=2)return "Hearth keeper";
+    return "Wayfarer";
+}
+inline void petName(const State &s,char *out,size_t n){
+    static const char* a[]={"Bramble","Pip","Ash","Fern","Moth","Cinder","Nettle","Wren"};
+    static const char* b[]={"None","dog","cat","fox"};
+    if(!s.pet)snprintf(out,n,"None");else snprintf(out,n,"%s the %s",a[s.petSeed%8],b[s.pet<=3?s.pet:0]);
+}
+inline void markLife(State &s,uint8_t event,uint8_t value=0){
+    for(int i=LIFE_LIMIT-1;i>0;i--)s.life[i]=s.life[i-1];
+    s.life[0]={s.day,s.generation,event,value};if(s.lifeCount<LIFE_LIMIT)++s.lifeCount;
+}
+inline void initAmbition(State &s){
+    unsigned k=hash(identity(s)^uint32_t(s.ambitionsDone)*0x3a25U)%6;
+    // Completed property/companion goals remain useful only when the estate can grow.
+    if((k==Homestead&&s.homeLevel>=3)||(k==Fellowship&&(s.pet||s.companionActive)))k=Helper;
+    s.ambition=k;s.ambitionProgress=0;
+    static const uint8_t target[]={3,6,6,3,1,1};
+    s.ambitionTarget=target[k];
+}
+inline void initLife(State &s){
+    s.version=V7_MAGIC;s.generation=1;s.startDay=s.day;
+    s.baseAge=20+hash(s.seed^0xB17U)%5;s.lastAge=s.baseAge;
+    for(unsigned i=0;i<4;i++)s.traits[i]=trait(s.seed,Trait(i));
+    initAmbition(s);markLife(s,Awoke,s.baseAge);
+}
+inline void progressAmbition(State &s,unsigned kind){
+    if(s.ambition!=kind||s.ambitionProgress>=s.ambitionTarget)return;
+    if(++s.ambitionProgress==s.ambitionTarget){
+        s.ambitionsDone=add16(s.ambitionsDone,1);markLife(s,AmbitionFulfilled,s.ambition);
+        initAmbition(s);
+    }
+}
+inline void growTrait(State &s,Trait t,int change){
+    s.traits[t]=bound(int(s.traits[t])+change,1,9);
 }
 inline void location(const State &s,char *out,size_t n) {
     if(!s.x&&!s.y){snprintf(out,n,"Hearthhaven");return;}
@@ -119,10 +187,23 @@ inline void remember(State &s){
     for(int i=JOURNAL_SIZE-1;i>0;--i)s.journal[i]=s.journal[i-1];
     s.journal[0]={s.day,s.x,s.y,s.event};
     if(s.journalCount<JOURNAL_SIZE)++s.journalCount;
+    if(s.generation){
+        switch(s.event){
+            case Victory: if(s.victories%5==0)growTrait(s,Courage,1);progressAmbition(s,Defender);break;
+            case Wounded: case Defeat: growTrait(s,Caution,1);if(s.event==Defeat)growTrait(s,Courage,-1);break;
+            case Completed: growTrait(s,Curiosity,1);progressAmbition(s,Scholar);break;
+            case Found: progressAmbition(s,Prosper);break;
+            case QuestDone: progressAmbition(s,Helper);growTrait(s,Greed,-1);break;
+            case HomeBought: case HomeImproved: progressAmbition(s,Homestead);break;
+            case Bonded: case PetAdopted: progressAmbition(s,Fellowship);break;
+            default: break;
+        }
+        if(s.event>=HomeBought||s.event==Bonded||s.event==LevelUp||s.event==Defeat)markLife(s,s.event,s.event==Birthday?age(s):0);
+    }
 }
 inline State migrate(const LegacyState &old) {
     State s{};static_cast<LegacyState&>(s)=old;s.version=V6_MAGIC;s.nextId=1;s.weaponCondition=s.armorCondition=100;s.weaponDay=s.armorDay=s.day;
-    s.weapon=s.armor=s.gear;s.goal=Roam;remember(s);return s;
+    s.weapon=s.armor=s.gear;s.goal=Roam;initLife(s);remember(s);return s;
 }
 inline State fresh(uint32_t seed) {
     LegacyState s{};s.magic=MAGIC;s.seed=seed;s.rng=hash(seed);s.day=1;
@@ -137,7 +218,7 @@ inline bool validV2(const StateV2 &s) {
     return true;
 }
 inline State migrateV2(const StateV2 &old){
-    State s{};static_cast<StateV2&>(s)=old;s.version=V6_MAGIC;s.nextId=1;s.weaponCondition=s.armorCondition=100;s.weaponDay=s.armorDay=s.day;return s;
+    State s{};static_cast<StateV2&>(s)=old;s.version=V6_MAGIC;s.nextId=1;s.weaponCondition=s.armorCondition=100;s.weaponDay=s.armorDay=s.day;initLife(s);return s;
 }
 inline bool validV3(const StateV3 &s){
     if(s.version!=V3_MAGIC||!s.nextId||s.intent>SeekTown||s.event>Completed||s.journalCount>JOURNAL_SIZE)return false;
@@ -149,9 +230,9 @@ inline bool validV3(const StateV3 &s){
 }
 inline State migrateV3(const StateV3 &old){
     State s{};static_cast<StateV3&>(s)=old;s.version=V6_MAGIC;
-    s.weaponCondition=s.armorCondition=100;s.weaponDay=s.armorDay=s.day;return s;
+    s.weaponCondition=s.armorCondition=100;s.weaponDay=s.armorDay=s.day;initLife(s);return s;
 }
-inline bool valid(const State &s){
+inline bool validV6(const StateV6 &s){
     if(s.version!=V6_MAGIC||s.event>Bonded||s.journalCount>JOURNAL_SIZE||s.townCount>TOWN_LIMIT||
        s.companionActive>1||s.weaponCondition>100||s.armorCondition>100||s.weaponQuality>3||s.armorQuality>3||
        s.challenge.type>=MiniCount||s.challenge.attack>8||s.challenge.armor>8||
@@ -165,6 +246,56 @@ inline bool valid(const State &s){
         for(unsigned j=0;j<i;j++)if(s.towns[j].x==t.x&&s.towns[j].y==t.y)return false;
     }
     return true;
+}
+inline State migrateV6(const StateV6 &old){
+    State s{};static_cast<StateV6&>(s)=old;initLife(s);return s;
+}
+inline bool valid(const State &s){
+    if(s.version!=V7_MAGIC||!s.generation||!s.startDay||s.startDay>s.day||s.baseAge<18||s.baseAge>30||
+       s.lastAge< s.baseAge||s.lastAge>age(s)||s.ambition>=6||!s.ambitionTarget||s.ambitionTarget>6||
+       s.ambitionProgress>=s.ambitionTarget||s.homeLevel>3||s.pet>3||s.petBond>100||s.retired>1||s.retireAdvice>1||
+       s.chainStage>3||s.legacyCount>LEGACY_LIMIT||s.lifeCount>LIFE_LIMIT||s.event>ChainDone||s.journalCount>JOURNAL_SIZE||
+       (s.retired&&(!s.retiredDay||s.retiredDay>s.day||s.encounter!=None))||
+       (s.pet&&(!s.petDay||s.petDay>s.day))||s.homeX<-1000000||s.homeX>1000000||s.homeY<-1000000||s.homeY>1000000)return false;
+    for(unsigned i=0;i<4;i++)if(s.traits[i]<1||s.traits[i]>9)return false;
+    StateV6 old=s;old.version=V6_MAGIC;old.event=Awoke;
+    for(unsigned i=0;i<old.journalCount;i++){if(old.journal[i].event>ChainDone)return false;old.journal[i].event=Awoke;}
+    if(!validV6(old))return false;
+    for(unsigned i=0;i<s.legacyCount;i++)if(!s.legacy[i].generation||s.legacy[i].startDay>s.legacy[i].endDay||s.legacy[i].endDay>s.day)return false;
+    for(unsigned i=0;i<s.lifeCount;i++)if(!s.life[i].generation||s.life[i].event>ChainDone||s.life[i].day>s.day)return false;
+    return true;
+}
+inline bool atHome(const State &s){return s.x==s.homeX&&s.y==s.homeY;}
+inline void walkHome(State &s){
+    if(s.x!=s.homeX)s.x+=s.x<s.homeX?1:-1;
+    else if(s.y!=s.homeY)s.y+=s.y<s.homeY?1:-1;
+}
+inline bool successionReady(const State &s){return s.retired&&!s.pending.id&&s.generation<65535;}
+inline bool retireEligible(const State &s){return age(s)>=50;}
+inline bool wantsRetirement(const State &s){return age(s)>=uint8_t(58+trait(s,Courage)/2)||(s.retireAdvice&&retireEligible(s));}
+inline void retire(State &s){
+    if(s.retired||s.encounter!=None||!atHome(s)||!retireEligible(s))return;
+    s.retired=1;s.retiredDay=s.day;s.intent=Explore;s.goal=Rest;s.hp=s.maxHP;s.food=30;s.event=Retired;remember(s);
+}
+inline bool succeed(State &s){
+    if(!successionReady(s))return false;
+    for(int i=LEGACY_LIMIT-1;i>0;i--)s.legacy[i]=s.legacy[i-1];
+    s.legacy[0]={identity(s),s.startDay,s.day,s.generation,s.victories,s.relics,s.questsDone,s.ambitionsDone,age(s),s.level,s.homeLevel,0};
+    if(s.legacyCount<LEGACY_LIMIT)++s.legacyCount;
+    ++s.generation;s.startDay=s.day;s.baseAge=18+hash(identity(s))%5;s.lastAge=s.baseAge;
+    for(unsigned i=0;i<4;i++)s.traits[i]=trait(identity(s),Trait(i));
+    s.retired=s.retireAdvice=0;s.retiredDay=0;
+    s.ambitionsDone=s.chainsDone=s.victories=s.relics=s.discoveries=s.avoids=s.questsDone=s.encounters=0;
+    s.xp=0;s.level=1;s.maxHP=s.hp=24;s.food=18;s.gold/=2;
+    // The family estate, worn heirloom gear, world, towns and claim ledger stay.
+    s.weaponCondition=bound(s.weaponCondition,25,80);s.armorCondition=bound(s.armorCondition,25,80);
+    s.weaponQuality=bound(s.weaponQuality,0,2);s.armorQuality=bound(s.armorQuality,0,2);
+    s.companionActive=0;s.quest={};s.chainStage=0;
+    s.intent=Explore;s.goal=Roam;initAmbition(s);s.event=Successor;remember(s);return true;
+}
+inline void lifeDay(State &s){
+    uint8_t a=age(s);if(a!=s.lastAge){s.lastAge=a;s.event=Birthday;remember(s);}
+    if(s.pet&&s.day-s.petDay>=120U*8){s.pet=0;s.petBond=0;s.event=PetRetired;remember(s);}
 }
 enum Weather : uint8_t { Clear, Rain, Fog, Snow, Thunder };
 inline uint8_t season(const State &s){return ((s.day-1)/30)%4;}
@@ -218,11 +349,11 @@ inline void gain(State &s,unsigned xp) {
 }
 inline void rescue(State &s) {
     if(s.hp)return;
-    s.x=s.y=0;s.hp=s.maxHP;s.food=8;s.gold/=2;s.intent=Explore;s.goal=Roam;s.event=Defeat;
+    s.x=s.homeX;s.y=s.homeY;s.hp=s.maxHP;s.food=8;s.gold/=2;s.intent=Explore;s.goal=Roam;s.event=Defeat;
 }
 inline void cycleIntent(State &s){s.intent=(s.intent+1)%4;}
 inline void move(State &s,bool home) {
-    if(home&&(s.x||s.y)){if(s.x)s.x+=s.x>0?-1:1;else s.y+=s.y>0?-1:1;return;}
+    if(home&&!atHome(s)){walkHome(s);return;}
     // Choose among neighboring tiles, with a preference for the current goal.
     int best=-100;int32_t bx=s.x,by=s.y;
     for(int i=0;i<4;++i){
@@ -231,31 +362,32 @@ inline void move(State &s,bool home) {
         Terrain t=terrain(s.seed,x,y);int score=int(random(s,12));
         if(s.goal==Treasure&&t==Ruins)score+=9;
         if(s.goal==Market&&t==Town)score+=12;
-        if(s.goal==Roam&&t==Ruins)score+=int(trait(s.seed,Curiosity))/2;
+        if(s.goal==Roam&&t==Ruins)score+=int(trait(s,Curiosity))/2;
         if(s.hp<s.maxHP/2&&t==Town)score+=9;
         if(score>best){best=score;bx=x;by=y;}
     }
     s.x=bx;s.y=by;
 }
 inline void chooseGoal(State &s){
-    if(s.intent==Return){s.goal=Home;return;}
+    if(s.intent==Return&&!wantsRetirement(s)){s.goal=Home;return;}
     if(s.intent==Supply){s.goal=Gather;return;}
     if(s.intent==Recover){s.goal=Rest;return;}
     if(s.food<=4){s.goal=Gather;return;}
-    if(s.hp<=s.maxHP*(25+trait(s.seed,Caution)*3)/100){s.goal=Rest;return;}
+    if(s.hp<=s.maxHP*(25+trait(s,Caution)*3)/100){s.goal=Rest;return;}
+    if(wantsRetirement(s)){s.goal=Home;return;}
     if(s.quest.active&&s.quest.progress==s.quest.target){s.goal=Market;return;}
     if(s.intent==SeekTown){s.goal=Market;return;}
     if(s.intent==SeekRuins&&!s.pending.id){s.goal=Treasure;return;}
     if(s.gold>=20U+unsigned(s.weapon<s.armor?s.weapon:s.armor)*12U&& (s.weapon<5||s.armor<5)){s.goal=Market;return;}
-    s.goal=(!s.pending.id&&random(s,12)<trait(s.seed,Curiosity))?Treasure:Roam;
+    s.goal=(!s.pending.id&&random(s,12)<trait(s,Curiosity))?Treasure:Roam;
 }
 inline bool preferredRisk(const State &s){
     if(s.hp<s.maxHP/3||s.food<3)return false;
-    int score=int(trait(s.seed,Courage))+int(s.encounter==RuinGate?trait(s.seed,Curiosity):s.weapon+2)+int(trait(s.seed,Greed))/2-int(trait(s.seed,Caution));
+    int score=int(trait(s,Courage))+int(s.encounter==RuinGate?trait(s,Curiosity):s.weapon+2)+int(trait(s,Greed))/2-int(trait(s,Caution));
     return score>=7;
 }
 inline void beginEncounter(State &s,Encounter e) {
-    if(e==RuinGate&&s.pending.id)return;
+    if(s.retired||(e==RuinGate&&s.pending.id))return;
     s.encounter=e;s.decision=preferredRisk(s)?0:1;s.wait=4;
     s.event=e==Wildlife?Beast:Explored;
 }
@@ -301,11 +433,15 @@ inline void trade(State &s){
     if(food){s.food=bound(s.food+food,0,30);t.stock-=food;}
     else s.food=bound(s.food+2,0,30); // inn's emergency ration
     if(s.quest.active&&s.quest.x==s.x&&s.quest.y==s.y&&s.quest.progress>=s.quest.target){
-        s.quest={};s.questsDone=add16(s.questsDone,1);s.gold=add16(s.gold,18);
+        uint8_t oldKind=s.quest.kind; s.quest={};s.questsDone=add16(s.questsDone,1);s.gold=add16(s.gold,18+s.chainStage*3);
         t.reputation=int8_t(t.reputation<17?t.reputation+3:20);s.event=QuestDone;remember(s);
+        if(s.chainStage&&s.chainStage<3){
+            ++s.chainStage;uint8_t k=(oldKind+1)%3;s.quest={s.x,s.y,k,0,uint8_t(k==0?4:k==1?3:1),1};
+            s.event=QuestStarted;remember(s);
+        }else if(s.chainStage==3){s.chainStage=0;s.chainsDone=add16(s.chainsDone,1);s.gold=add16(s.gold,25);s.event=ChainDone;remember(s);}
     }else if(!s.quest.active&&t.visits%3==1){
         s.quest={s.x,s.y,uint8_t(random(s,3)),0,0,1};
-        s.quest.target=s.quest.kind==0?3:s.quest.kind==1?2:1;
+        s.quest.target=s.quest.kind==0?3:s.quest.kind==1?2:1;s.chainStage=1;
         s.event=QuestStarted;remember(s);
     }
     // Market price depends on supply and personal reputation; inn sustains recovery.
@@ -324,16 +460,33 @@ inline void trade(State &s){
     if(t.reputation>=8&&!s.companionActive&&t.visits>=4){
         s.companionActive=1;s.companionX=t.x;s.companionY=t.y;s.event=Bonded;remember(s);
     }
+    // Investment is autonomous after essential purchases; only improve at the estate.
+    unsigned costHome=s.homeLevel==0?55:s.homeLevel==1?100:180;
+    if(s.homeLevel<3&&s.gold>=costHome+20&&t.reputation>=3&&(!s.homeLevel||atHome(s))){
+        s.gold-=costHome;if(!s.homeLevel){s.homeX=s.x;s.homeY=s.y;s.event=HomeBought;}else s.event=HomeImproved;
+        ++s.homeLevel;remember(s);
+    }
+    if(!s.pet&&s.gold>=15&&t.reputation>=5&&(s.ambition==Fellowship||s.homeLevel)){
+        s.gold-=8;s.petSeed=random(s,UINT32_MAX);s.pet=1+s.petSeed%3;s.petDay=s.day;s.petBond=20;s.event=PetAdopted;remember(s);
+    }
     s.intent=Explore;
 }
 inline void tick(State &s) {
     if(s.encounter!=None){if(--s.wait==0)resolve(s,s.decision==0);return;}
-    ++s.steps;if(s.steps%12==0&&s.day<UINT32_MAX){++s.day;s.travelDays=add16(s.travelDays,1);}
+    ++s.steps;if(s.steps%12==0&&s.day<UINT32_MAX){++s.day;s.travelDays=add16(s.travelDays,1);lifeDay(s);}
+    if(s.retired){
+        s.hp=s.maxHP;s.food=30;s.goal=Rest;
+        if(successionReady(s)&&s.day-s.retiredDay>=5)succeed(s);
+        return;
+    }
+    if(wantsRetirement(s)&&atHome(s)){retire(s);return;}
+    if(s.pet&&s.steps%12==0){if(s.food>5){--s.food;s.petBond=bound(s.petBond+1,0,100);}else s.petBond=bound(s.petBond-1,0,100);}
     if(s.steps%3==0&&s.food)--s.food;
     if(weather(s)==Snow&&s.steps%6==0&&s.food)--s.food;
     if(s.companionActive&&s.steps%6==0){if(s.food>2)--s.food;else s.companionActive=0;}
     Terrain t=terrain(s.seed,s.x,s.y);chooseGoal(s);
-    if(s.goal==Home&&(s.x||s.y)){move(s,true);s.event=Retreat;}
+    if(s.goal==Home&&!atHome(s)){move(s,true);s.event=Retreat;}
+    else if(s.goal==Home&&s.homeLevel&&atHome(s)){s.hp=s.maxHP;s.food=bound(s.food+8+s.homeLevel,0,30);s.intent=Explore;s.event=Rested;}
     else if(s.intent==Explore&&s.quest.active&&s.quest.progress==s.quest.target&&(s.x!=s.quest.x||s.y!=s.quest.y)&&s.goal==Market){
         if(s.x!=s.quest.x)s.x+=s.x<s.quest.x?1:-1;else s.y+=s.y<s.quest.y?1:-1;s.event=Travel;
     }else if(t==Town&&(s.goal==Home||s.goal==Market||s.goal==Rest||s.goal==Gather||s.food<5||random(s,4)==0))trade(s);
@@ -341,7 +494,7 @@ inline void tick(State &s) {
         s.hp=bound(s.hp+(s.food?4+(s.charm==3):1),0,s.maxHP);s.event=Rested;
         if(s.hp==s.maxHP||!s.food)s.intent=Explore;
     }else if(s.goal==Gather){
-        s.food=bound(s.food+3+random(s,5)+(s.charm==1),0,30);s.event=Forage;advanceQuest(s,0);
+        s.food=bound(s.food+3+random(s,5)+(s.charm==1)+(s.pet&&s.petBond>=30),0,30);s.event=Forage;advanceQuest(s,0);
         if(s.food>=14)s.intent=Explore;
     }else if(s.intent==SeekRuins&&!s.pending.id&&t==Ruins){
         beginEncounter(s,RuinGate);

@@ -25,6 +25,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/world_test.cpp -o /tmp/adventure-test
           /tmp/adventure-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/life_test.cpp -o /tmp/life-test
+          /tmp/life-test
           g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/maze_test.cpp -o /tmp/maze-test
           /tmp/maze-test > /tmp/cpp-mazes
           javac -d /tmp/maze-java companion/app/src/main/java/org/esp32games/adventurer/Maze.java companion/tests/MazeTest.java

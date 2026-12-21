@@ -36,7 +36,7 @@ inline void ruin(GFXcanvas16 &f,int x,int y,uint32_t h){
 inline void grass(GFXcanvas16 &f,int x,int y,uint16_t c){f.drawLine(x,y,x-2,y-3,c);f.drawLine(x,y,x+2,y-2,c);f.drawPixel(x,y-4,c);}
 inline void drawHero(GFXcanvas16 &f,const adventure::State &s,int x,int y,uint32_t ms){
     static const uint16_t cloaks[]={0xB316,0x2D0C,0x9A83,0x4AB7,0xB44C,0xA93A};
-    uint16_t cloak=cloaks[adventure::hash(s.seed)%6];
+    uint16_t cloak=cloaks[adventure::hash(adventure::identity(s))%6];
     bool moving=s.goal!=adventure::Rest;int stride=moving?int(ms/140%4):0;int bob=(stride==1||stride==3);
     y-=bob;
     f.fillRect(x-7,y+7,15,2,0x2945);
@@ -87,6 +87,12 @@ inline void scene(GFXcanvas16 &f,const adventure::State &s,uint32_t ms){
     else if(t==Plains){for(int i=0;i<5;i++){int x=int((local+i*39U+ms/420)%160);if(x>60&&x<98)continue;f.fillRect(x,49,5,3,0xA34B);f.drawPixel(x+4,48,0xD595);f.drawPixel(x,52,0x4227);f.drawPixel(x+4,52,0x4227);}}
     if(s.goal==Rest){int flame=ms/100%3;f.fillRect(92,53,12,2,0x7286);f.fillTriangle(94,53,98,43-flame,102,53,0xEA44);f.fillTriangle(96,53,99,47+flame,101,53,0xFF25);f.drawPixel(99,39-flame,0xFDC7);}
     drawHero(f,s,80,47,ms);
+    if(s.pet){
+        int x=67,y=53;uint16_t coat=s.pet==3?0xC3A5:s.pet==2?0x8C92:0xA34D;
+        f.fillRect(x-3,y-4,7,4,coat);f.fillRect(x+3,y-6,3,4,coat);
+        f.drawPixel(x+3,y-7,coat);f.drawPixel(x+5,y-7,coat);f.drawPixel(x+5,y-5,0x1082);
+        f.drawLine(x-3,y-3,x-6,y-6,coat);f.drawPixel(x-2,y,0x4208);f.drawPixel(x+2,y,0x4208);
+    }
     if(w==Rain||w==Thunder||w==Snow){
         for(int i=0;i<32;i++){uint32_t h=hash(local+i*401U);int x=(h+ms/(w==Snow?100:28))%160,y=23+(h/160+ms/(w==Snow?65:16))%35;
             if(w==Snow)f.drawPixel(x,y,0xE75D);else f.drawLine(x,y,x-1,y+2,0x8D78);

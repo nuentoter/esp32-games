@@ -36,3 +36,17 @@ Firmware replays the transcript, enforces 192 actions and checks success.
 Both implementations use unsigned 32-bit LCG seeds. Claim is atomic;
 same ID/seed cannot grant a second reward. Migrated v0.3 expeditions use
 kind=0 so their existing maze routes remain valid.
+
+## v0.7 lifetime extension
+Snapshot v3 release=7 extends prior fields with generation, age, title,
+ambition/progress/target/count, home/level/x/y, pet/bond, retired,
+retireEligible, retireAdvice, successorReady, chainStage, chainsDone,
+legacy (up to six records) and life (up to sixteen milestones).
+- RETIRE: suggest retirement at age >=50. Character returns home and
+  retires when ready. Free roam advice cancels the suggestion (not natural
+  aging).
+- HEIR: start a successor early only if retired and no pending expedition.
+  The update is saved before acknowledgement; next ID and last completed
+  claim are retained. Otherwise succession auto-occurs five simulated days
+  after retirement once the expedition is claimed.
+Existing snapshot fields and maze IDs remain protocol-compatible.

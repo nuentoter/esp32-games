@@ -54,3 +54,18 @@ update due to a signing conflict, first finish and claim any locally
 cached expedition if desired, then uninstall the old app and install
 the new APK. This loses phone-only cached progress, but does not erase
 the ESP32's character or pending expedition. Reconnect to synchronize.
+
+## v0.7 companion
+
+The new Life tab displays age, generation, title, changing traits (Hero tab),
+ambitions, home coordinates, pet/bond, recent life events and retired
+predecessors. Green map outline denotes the estate. A retirement
+suggestion becomes available at age 50. Once retired, a successor begins
+after five simulated days, or can be requested early. A pending expedition
+must first be claimed; retirement never deletes it.
+
+The former Quest/Expedition page continues to support all six games.
+The World page displays quest chain stage and completed chains.
+Update firmware and app together. CI debug keystore changes can cause
+Android signature conflict; if necessary, claim any phone-only progress
+before uninstalling the previous app, then reconnect after installing.

@@ -1,4 +1,4 @@
-# Autonomous Adventurer — v0.6
+# Autonomous Adventurer — v0.7
 
 A living pocket RPG. An independent adventurer explores a seeded landscape,
 forages, fights wildlife, enters ruins, discovers relics, improves equipment and
@@ -105,3 +105,36 @@ Existing v0.1/0.2/0.3 saves are migrated to a separate state6 key. Pending
 v0.3 mazes remain mazes with their original ID and seed. Update both firmware
 and phone app; a v0.3 app cannot play the new expedition types. Do not erase
 flash. See companion/README.md for APK installation details.
+
+## v0.7 — A Life Worth Following
+
+The same world now spans generations. Each character starts in their
+late teens or early twenties, and ages one year every 120 simulated days
+(30 days per season). Their traits can evolve after victories, setbacks,
+discoveries and fulfilled quests; personal ambitions change as completed.
+Lifetime titles, birthdays, milestones and previous adventurers appear on
+the new ESP32 Life screen and Android Life tab.
+
+A character may purchase a cottage and improve it into a hearth house or
+manor after earning sufficient funds and reputation. Home advice and
+rescue now use the estate location. Pets (dog, cat or fox) have a name,
+bond and food needs, can assist foraging, and settle at home after eight
+simulated years. Town quests can run through three sequential stages.
+A trained successor inherits the family surname, world seed, home,
+settlement records, surviving pet, a share of gold and worn heirloom gear,
+but starts at level 1 with their own personality. The six most recent
+retired adventurers and sixteen lifetime milestones are retained.
+
+Retirement is autonomous around ages 58–62 (courage-dependent), or can
+be suggested from the app at age 50+. The character returns home and
+retires there. Five in-game days after retirement, the successor begins
+automatically, or the phone can request it earlier. A pending expedition
+blocks succession until claimed; it never expires or stacks. The old
+adventurer receives its reward. IDs and completed-claim ledger persist
+across generations. Lifetime state is saved in state7 (936 bytes).
+Existing v0.6 saves migrate without changing their character or expedition;
+the age clock starts at migration, since v0.6 had no recorded age.
+
+For current controls and APK setup see companion/README.md. The world
+does not advance with power removed. This is a trained heir system,
+not a simulated romance/biological family or real-time clock.

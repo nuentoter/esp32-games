@@ -1,4 +1,4 @@
-# Autonomous Adventurer — version 0.6
+# Autonomous Adventurer — version 0.7
 
 Original one-button autonomous fantasy RPG for IdeaSpark ESP32 1.9" with
 Android companion. The ESP32 is authoritative; phone adds interaction and
@@ -33,12 +33,17 @@ visited 16 records, evicting the oldest on overflow. Quests and companions
 are currently compact procedural systems, not authored quest chains.
 There is only one town quest (separate from the one phone expedition).
 
-## v0.7 — A life worth following
+## v0.7 — A Life Worth Following
 
-Age, ambitions and personality evolution. Major life milestones, homes and
-pets, rich quest chains, deeper regional economy, family/legacy and retirement.
-Longer journal, real-world elapsed time if a reliable clock becomes available,
-optional device-wide game catalog. Retain one-button support.
+Implemented: 120-day years, stable world and separate successor identity,
+evolving personality, ambitions and titles, purchasable/upgradable estate,
+named pets and bonds, multi-stage quest chains, retirement and inheritance,
+bounded family chronicle, life screen and phone Life tab. Native lifecycle
+tests cover V6 migration and eight successions with unchanged world seed,
+pending expedition retirement/claim, bounded records, housing and pets.
+Physical firmware and Android validation still required. A trained heir
+inherits surname and estate; romance/biological families are not simulated.
+No real-world offline progression yet.
 
 ## v0.8–1.0
 
