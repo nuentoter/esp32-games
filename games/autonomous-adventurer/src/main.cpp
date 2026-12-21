@@ -1,5 +1,9 @@
 #include <Arduino.h>
 #include <SPI.h>
+#include <BluetoothSerial.h>
+#include <atomic>
+#include <stdlib.h>
+#include <string.h>
 #include <Preferences.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
@@ -19,12 +23,18 @@ constexpr int MOSI_PIN=23, SCLK_PIN=18, CS_PIN=15, DC_PIN=2, RST_PIN=4, BL_PIN=3
 Adafruit_ST7789 tft(CS_PIN, DC_PIN, RST_PIN);
 GFXcanvas16 frame(160,85);
 Preferences prefs;
+BluetoothSerial bt;
+bool btReady=false;
+std::atomic<uint32_t> pairCode{UINT32_MAX};
+uint32_t pairStarted=0,shownPair=UINT32_MAX;
 State game;
 bool storage=false, dirty=false;
+uint32_t savedPending=0;
 uint8_t view=0;
 uint32_t lastTick=0,lastSave=0,lastFrame=0,changed=0,pressedAt=0;
 bool raw=false, stable=false, armed=false;
 uint8_t pressedEncounter=None;
+bool pressedPair=false;
 constexpr uint16_t INK=0x10A3, WHITE=0xEF5A, GOLD=0xFDC7, GREEN=0x6D69, RED=0xEAA7, MUTED=0x8C92, BLUE=0x42D1;
 void label(int x,int y,const char *s,uint16_t c=WHITE) {
     frame.setCursor(x,y); frame.setTextColor(c); frame.print(s);
@@ -33,8 +43,71 @@ void bar(int x,int y,int w,int n,int max,uint16_t color) {
     frame.fillRect(x,y,w,4,0x3290);
     frame.fillRect(x,y,w*n/max,4,color);
 }
-void save() {
-    if(storage && dirty && prefs.putBytes("state2",&game,sizeof(game))==sizeof(game)) dirty=false;
+bool save() {
+    if(!storage)return false;
+    if(!dirty)return true;
+    if(prefs.putBytes("state3",&game,sizeof(game))!=sizeof(game))return false;
+    dirty=false;savedPending=game.pending.id;return true;
+}
+void sendSnapshot(){
+    if(game.pending.id!=savedPending&&!save()){bt.println("ERR|Expedition save failed; retry");return;}
+    char n[32],loc[48],b[900];name(game,n,sizeof n);location(game,loc,sizeof loc);
+    String msg;msg.reserve(1600);
+    snprintf(b,sizeof b,R"JSON({"v":3,"world":%lu,"name":"%s","background":"%s","location":"%s","day":%lu,"x":%ld,"y":%ld,"level":%u,"hp":%u,"maxHP":%u,"xp":%u,"gold":%u,"food":%u,"weapon":"%s","armor":"%s","charm":"%s","goal":"%s","advice":"%s","event":"%s","courage":%u,"curiosity":%u,"caution":%u,"greed":%u,"wins":%u,"relics":%u,"ruins":%u,"avoids":%u,)JSON",
+        (unsigned long)game.seed,n,background(game),loc,(unsigned long)game.day,(long)game.x,(long)game.y,game.level,game.hp,game.maxHP,game.xp,game.gold,game.food,weaponName(game.weapon),armorName(game.armor),charmName(game.charm),goalName(game.goal),intentName(game.intent),eventName(game.event),trait(game.seed,Courage),trait(game.seed,Curiosity),trait(game.seed,Caution),trait(game.seed,Greed),game.victories,game.relics,game.discoveries,game.avoids);
+    msg+=b;msg+=R"JSON("map":")JSON";
+    for(int y=-4;y<=4;y++)for(int x=-4;x<=4;x++)msg+=char('0'+terrain(game.seed,game.x+x,game.y+y));
+    msg+=R"JSON(","journal":[)JSON";
+    for(unsigned i=0;i<game.journalCount;i++){
+        auto &e=game.journal[i];
+        snprintf(b,sizeof b,R"JSON(%s"D%lu: %s (%ld,%ld)")JSON",i?",":"",(unsigned long)e.day,eventName(e.event),(long)e.x,(long)e.y);msg+=b;
+    }
+    snprintf(b,sizeof b,R"JSON(],"pending":%lu,"mazeSeed":%lu,"ruinX":%ld,"ruinY":%ld,"ruinDay":%lu,"lastCompleted":%lu})JSON",(unsigned long)game.pending.id,(unsigned long)game.pending.seed,(long)game.pending.x,(long)game.pending.y,(unsigned long)game.pending.day,(unsigned long)game.lastCompleted);
+    msg+=b;bt.println(msg);
+}
+bool parseU32(const char *s,uint32_t &n){
+    if(!*s)return false;
+    uint64_t value=0;
+    for(;*s;s++){if(*s<'0'||*s>'9')return false;value=value*10+(*s-'0');if(value>UINT32_MAX)return false;}
+    n=uint32_t(value);return true;
+}
+void handleCommand(char *line){
+    if(!strcmp(line,"GET")){sendSnapshot();return;}
+    if(!strcmp(line,"SAVE")){
+        bt.println(save()?"OK|Saved":"ERR|Save failed");return;
+    }
+    if(!strncmp(line,"ADVICE ",7)){
+        uint32_t n;if(!parseU32(line+7,n)||n>SeekTown){bt.println("ERR|Unknown advice");return;}
+        if(n==SeekRuins&&game.pending.id){bt.println("ERR|Finish the active ruin first");return;}
+        game.intent=n;dirty=true;bt.println("OK|Advice received");sendSnapshot();return;
+    }
+    if(!strncmp(line,"COMPLETE ",9)){
+        char *id=line+9,*seed=strchr(id,' ');
+        if(!seed){bt.println("ERR|Invalid completion");return;}*seed++=0;
+        char *route=strchr(seed,' ');if(!route){bt.println("ERR|Invalid completion");return;}*route++=0;
+        uint32_t i,k;if(!parseU32(id,i)||!parseU32(seed,k)||!i){bt.println("ERR|Invalid expedition");return;}
+        if(game.lastCompleted==i&&game.lastCompletedSeed==k){bt.println("OK|Already rewarded");sendSnapshot();return;}
+        State before=game;
+        if(!completeExpedition(game,i,k,route)){bt.println("ERR|Invalid route or expired expedition");return;}
+        dirty=true;
+        if(!save()){game=before;dirty=true;bt.println("ERR|Save failed; retry");return;}
+        bt.println("OK|Expedition completed");sendSnapshot();return;
+    }
+    bt.println("ERR|Unknown command");
+}
+void updateBluetooth(){
+    static char line[240];static unsigned used=0;static bool overflow=false,hadClient=false;
+    if(!btReady)return;
+    bool client=bt.hasClient();
+    if(client!=hadClient){used=0;overflow=false;hadClient=client;}
+    if(!client)return;
+    // Bound per-loop work and discard oversized or malformed commands.
+    for(unsigned i=0;i<256&&bt.available();i++){
+        int c=bt.read();if(c=='\r')continue;
+        if(c=='\n'){if(!overflow&&used){line[used]=0;handleCommand(line);}used=0;overflow=false;}
+        else if(c<32||c>126||used>=sizeof(line)-1)overflow=true;
+        else if(!overflow)line[used++]=char(c);
+    }
 }
 void tree(int x,int y,uint16_t color) {
     frame.fillRect(x-1,y-1,3,7,0x82E5);
@@ -143,7 +216,12 @@ void draw(){
     char b[48];
     snprintf(b,sizeof b,"D%lu  Lv%u  G%u  F%u",(unsigned long)game.day,game.level,game.gold,game.food);
     label(3,2,b,GOLD);
-    if(game.encounter!=None){
+    if(pairCode.load()!=UINT32_MAX){
+        label(4,20,"Bluetooth pairing",GOLD);
+        snprintf(b,sizeof b,"Code: %06lu",(unsigned long)pairCode.load());label(4,33,b);
+        label(4,46,"Match phone code.");
+        label(4,58,"Hold: yes / Tap: no");
+    }else if(game.encounter!=None){
         encounterView();
         frame.fillRect(0,77,160,8,0x2948);label(2,77,"Tap: pick   Hold: confirm");
     }else{
@@ -151,7 +229,7 @@ void draw(){
         snprintf(b,sizeof b,"HP %u/%u",game.hp,game.maxHP);label(3,59,b);
         bar(65,61,46,game.hp,game.maxHP,game.hp<8?RED:GREEN);
         snprintf(b,sizeof b,"XP %u",game.xp);label(115,59,b,MUTED);
-        label(3,68,view==0?eventName(game.event):view==1?"Map / gold=self":view==2?"Character":view==3?"Equipment":"Recent journal",WHITE);
+        label(3,68,game.pending.id&&view==0?"Ruin ready on phone":view==0?eventName(game.event):view==1?"Map / gold=self":view==2?"Character":view==3?"Equipment":"Recent journal",WHITE);
         frame.fillRect(0,77,160,8,0x2948);
         label(2,77,(millis()/3000)%2?intentName(game.intent):goalName(game.goal),GOLD);
         label(94,77,(millis()/3000)%2?"Hold: goal":"Tap: view",WHITE);
@@ -175,12 +253,14 @@ void updateButton(uint32_t now){
     if(r!=raw){raw=r;changed=now;}
     if(now-changed<30||stable==raw)return;
     stable=raw;
-    if(stable){pressedAt=now;armed=true;pressedEncounter=game.encounter;}
+    if(stable){pressedAt=now;armed=true;pressedEncounter=game.encounter;pressedPair=pairCode.load()!=UINT32_MAX;}
     else if(armed){
         armed=false;
-        if(pressedEncounter==game.encounter){
+        if(pressedPair){
+            if(pairCode.exchange(UINT32_MAX)!=UINT32_MAX)bt.confirmReply(now-pressedAt>=650);
+        }else if(pairCode.load()==UINT32_MAX&&pressedEncounter==game.encounter){
             if(game.encounter!=None){
-                if(now-pressedAt>=650)resolve(game,game.decision==0);
+                if(now-pressedAt>=650){uint32_t old=game.pending.id;resolve(game,game.decision==0);if(old!=game.pending.id){dirty=true;save();}}
                 else game.decision=1-game.decision;
                 dirty=true;
             }else if(now-pressedAt>=650){cycleIntent(game);dirty=true;}
@@ -201,20 +281,34 @@ void setup(){
     tft.init(170,320);tft.setRotation(1);tft.invertDisplay(TFT_INVERT);
     tft.fillScreen(INK);digitalWrite(BL_PIN,HIGH);
     storage=prefs.begin("adventurer",false);
-    if(storage&&prefs.getBytesLength("state2")==sizeof(game))prefs.getBytes("state2",&game,sizeof(game));
+    if(storage&&prefs.getBytesLength("state3")==sizeof(game))prefs.getBytes("state3",&game,sizeof(game));
     if(!valid(game)){
+        StateV2 v2{};
+        if(storage&&prefs.getBytesLength("state2")==sizeof(v2))prefs.getBytes("state2",&v2,sizeof(v2));
         LegacyState old{};
         if(storage&&prefs.getBytesLength("state")==sizeof(old))prefs.getBytes("state",&old,sizeof(old));
-        if(legacyValid(old)){game=migrate(old);Serial.println("Migrated v0.1 save.");}
+        if(validV2(v2)){game=migrateV2(v2);Serial.println("Migrated v0.2 save.");}
+        else if(legacyValid(old)){game=migrate(old);Serial.println("Migrated v0.1 save.");}
         else game=fresh(esp_random());
         dirty=true;save();
     }
+    if(valid(game)&&!dirty)savedPending=game.pending.id;
+    bt.enableSSP();
+    bt.onConfirmRequest([](uint32_t code){pairCode.store(code);});
+    bt.onAuthComplete([](boolean){pairCode.store(UINT32_MAX);});
+    btReady=bt.begin("Pocket Adventurer");
+    Serial.printf("Bluetooth: %s\n",btReady?"ready":"unavailable");
     draw();lastTick=lastSave=lastFrame=millis();
-    Serial.println("Adventurer v0.2: tap to change view, hold 650ms for advice. Encounters: tap selects, hold confirms.");
+    Serial.println("Adventurer v0.3 Companion: tap to change view, hold 650ms for advice. Encounters: tap selects, hold confirms.");
 }
 void loop(){
     uint32_t now=millis();updateButton(now);
-    if(now-lastTick>=3000){lastTick=now;tick(game);dirty=true;
+    uint32_t code=pairCode.load();
+    if(code!=shownPair){shownPair=code;pairStarted=now;draw();}
+    if(code!=UINT32_MAX&&now-pairStarted>30000){pairCode.store(UINT32_MAX);bt.confirmReply(false);}
+    updateBluetooth();
+    if(now-lastTick>=3000){lastTick=now;uint32_t old=game.pending.id;tick(game);dirty=true;
+        if(old!=game.pending.id)save();
         Serial.printf("Day %lu: %s\n",(unsigned long)game.day,eventName(game.event));}
     if(now-lastSave>=60000){lastSave=now;save();}
     if(now-lastFrame>=450){lastFrame=now;draw();}

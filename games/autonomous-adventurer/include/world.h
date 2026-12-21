@@ -2,15 +2,16 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include "maze.h"
 
 namespace adventure {
 enum Terrain : uint8_t { Forest, Plains, Marsh, Hills, Ruins, Town };
-enum Event : uint8_t { Awoke, Travel, Forage, Beast, Victory, Wounded, Found, Rested, Trade, Retreat, Defeat, LevelUp, Hungry, Avoided, Relic, Upgrade, Explored };
-enum Intent : uint8_t { Explore, Recover, Supply, Return };
+enum Event : uint8_t { Awoke, Travel, Forage, Beast, Victory, Wounded, Found, Rested, Trade, Retreat, Defeat, LevelUp, Hungry, Avoided, Relic, Upgrade, Explored, Queued, Completed };
+enum Intent : uint8_t { Explore, Recover, Supply, Return, SeekRuins, SeekTown };
 enum Encounter : uint8_t { None, Wildlife, RuinGate };
 enum Goal : uint8_t { Roam, Rest, Gather, Home, Treasure, Market };
 enum Trait : uint8_t { Courage, Curiosity, Caution, Greed };
-constexpr uint32_t MAGIC = 0x41445631, V2_MAGIC = 0x41445632;
+constexpr uint32_t MAGIC = 0x41445631, V2_MAGIC = 0x41445632, V3_MAGIC = 0x41445633;
 constexpr uint8_t JOURNAL_SIZE=12;
 
 // Frozen v0.1 NVS layout. Do not change fields or ordering.
@@ -22,11 +23,18 @@ struct LegacyState {
 };
 static_assert(sizeof(LegacyState)==44, "v0.1 layout changed");
 struct JournalEntry { uint32_t day; int32_t x,y; uint8_t event; };
-struct State : LegacyState {
+struct StateV2 : LegacyState {
     uint32_t version;
     uint16_t discoveries, relics, victories, avoids;
     uint8_t weapon, armor, charm, encounter, decision, wait, goal, journalCount;
     JournalEntry journal[JOURNAL_SIZE];
+};
+static_assert(sizeof(StateV2)==256,"v0.2 layout changed");
+struct Expedition { uint32_t id, seed, day; int32_t x,y; };
+struct State : StateV2 {
+    uint32_t nextId;
+    Expedition pending;
+    uint32_t lastCompleted, lastCompletedSeed;
 };
 inline uint32_t hash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; return x ^ (x >> 16);
@@ -48,12 +56,12 @@ inline const char *terrainName(Terrain t) {
     return names[t];
 }
 inline const char *eventName(uint8_t e) {
-    static const char *names[] = {"A journey begins","On the road","Gathered food","A beast appears","Won a battle","Wounded in battle","Found a treasure","Rested at camp","Traded in town","Retreated safely","Rescued by villagers","Gained a level","Hunger takes its toll","Avoided danger","Recovered a relic","Upgraded equipment","Explored a ruin"};
-    return e <= Explored ? names[e] : "Unknown";
+    static const char *names[] = {"A journey begins","On the road","Gathered food","A beast appears","Won a battle","Wounded in battle","Found a treasure","Rested at camp","Traded in town","Retreated safely","Rescued by villagers","Gained a level","Hunger takes its toll","Avoided danger","Recovered a relic","Upgraded equipment","Explored a ruin","Ruin awaits phone","Ruin completed"};
+    return e <= Completed ? names[e] : "Unknown";
 }
 inline const char *intentName(uint8_t i) {
-    static const char *names[]={"Free roam","Rest advice","Food advice","Home advice"};
-    return i<=Return?names[i]:"Unknown";
+    static const char *names[]={"Free roam","Rest advice","Food advice","Home advice","Ruin advice","Town advice"};
+    return i<=SeekTown?names[i]:"Unknown";
 }
 inline const char *goalName(uint8_t g) {
     static const char *names[]={"Wandering","Recovering","Foraging","Heading home","Seeking ruins","Seeking town"};
@@ -93,19 +101,33 @@ inline void remember(State &s){
     if(s.journalCount<JOURNAL_SIZE)++s.journalCount;
 }
 inline State migrate(const LegacyState &old) {
-    State s{};static_cast<LegacyState&>(s)=old;s.version=V2_MAGIC;
+    State s{};static_cast<LegacyState&>(s)=old;s.version=V3_MAGIC;s.nextId=1;
     s.weapon=s.armor=s.gear;s.goal=Roam;remember(s);return s;
 }
 inline State fresh(uint32_t seed) {
     LegacyState s{};s.magic=MAGIC;s.seed=seed;s.rng=hash(seed);s.day=1;
     s.hp=s.maxHP=24;s.food=12;s.level=1;s.gold=5;return migrate(s);
 }
-inline bool valid(const State &s) {
+inline bool validV2(const StateV2 &s) {
     LegacyState old=s;old.event=Awoke;
     if(!legacyValid(old)||s.version!=V2_MAGIC||s.event>Explored||s.weapon>5||s.armor>5||s.charm>3||
         s.encounter>RuinGate||s.decision>1||s.wait>4||s.goal>Market||s.journalCount>JOURNAL_SIZE||
         (s.encounter==None && (s.wait||s.decision))||(s.encounter!=None && !s.wait))return false;
     for(unsigned i=0;i<s.journalCount;i++)if(!s.journal[i].day||s.journal[i].event>Explored)return false;
+    return true;
+}
+inline State migrateV2(const StateV2 &old){
+    State s{};static_cast<StateV2&>(s)=old;s.version=V3_MAGIC;s.nextId=1;return s;
+}
+inline bool valid(const State &s){
+    if(s.version!=V3_MAGIC||!s.nextId||s.intent>SeekTown||s.event>Completed||s.journalCount>JOURNAL_SIZE)return false;
+    StateV2 old=s;old.version=V2_MAGIC;old.event=Awoke;old.intent=Explore;
+    for(unsigned i=0;i<old.journalCount;i++){
+        if(old.journal[i].event>Completed)return false;
+        old.journal[i].event=Awoke;
+    }
+    if(!validV2(old))return false;
+    if(s.pending.id&&(!s.pending.day||s.pending.x<-1000000||s.pending.x>1000000||s.pending.y<-1000000||s.pending.y>1000000||s.encounter==RuinGate))return false;
     return true;
 }
 inline void gain(State &s,unsigned xp) {
@@ -139,8 +161,10 @@ inline void chooseGoal(State &s){
     if(s.intent==Recover){s.goal=Rest;return;}
     if(s.food<=4){s.goal=Gather;return;}
     if(s.hp<=s.maxHP*(25+trait(s.seed,Caution)*3)/100){s.goal=Rest;return;}
+    if(s.intent==SeekTown){s.goal=Market;return;}
+    if(s.intent==SeekRuins&&!s.pending.id){s.goal=Treasure;return;}
     if(s.gold>=20U+unsigned(s.weapon<s.armor?s.weapon:s.armor)*12U&& (s.weapon<5||s.armor<5)){s.goal=Market;return;}
-    s.goal=(random(s,12)<trait(s.seed,Curiosity))?Treasure:Roam;
+    s.goal=(!s.pending.id&&random(s,12)<trait(s.seed,Curiosity))?Treasure:Roam;
 }
 inline bool preferredRisk(const State &s){
     if(s.hp<s.maxHP/3||s.food<3)return false;
@@ -148,6 +172,7 @@ inline bool preferredRisk(const State &s){
     return score>=7;
 }
 inline void beginEncounter(State &s,Encounter e) {
+    if(e==RuinGate&&s.pending.id)return;
     s.encounter=e;s.decision=preferredRisk(s)?0:1;s.wait=4;
     s.event=e==Wildlife?Beast:Explored;
 }
@@ -163,14 +188,21 @@ inline void resolve(State &s,bool risk){
             s.victories=add16(s.victories,1);s.gold=add16(s.gold,3+random(s,9));s.event=Victory;gain(s,5);
         }else s.event=Wounded;
     }else{
-        s.discoveries=add16(s.discoveries,1);s.event=Explored;
-        unsigned hazard=random(s,10);
-        if(hazard<3){s.hp=bound(int(s.hp)-int(2+random(s,5)),0,s.maxHP);s.event=Wounded;}
-        else if(hazard>=7){s.relics=add16(s.relics,1);s.charm=bound(s.charm+1,0,3);s.gold=add16(s.gold,10);s.event=Relic;}
-        else {s.gold=add16(s.gold,5+random(s,15));s.event=Found;}
-        if(s.hp)gain(s,4);
+        if(!s.pending.id){
+            uint32_t id=s.nextId++;if(!s.nextId)s.nextId=1;
+            s.pending={id,hash(s.seed ^ s.rng ^ id),s.day,s.x,s.y};
+            s.event=Queued;
+        }else s.event=Avoided;
+        if(s.intent==SeekRuins)s.intent=Explore;
     }
     rescue(s);remember(s);
+}
+inline bool completeExpedition(State &s,uint32_t id,uint32_t seed,const char *route){
+    if(!id||id!=s.pending.id||seed!=s.pending.seed||!Maze(seed).solve(route))return false;
+    s.lastCompleted=id;s.lastCompletedSeed=seed;
+    s.pending={};s.discoveries=add16(s.discoveries,1);s.relics=add16(s.relics,1);
+    s.charm=bound(s.charm+1,0,3);s.gold=add16(s.gold,15+seed%16);
+    gain(s,8);s.event=Completed;remember(s);return true;
 }
 inline void trade(State &s){
     s.hp=s.maxHP;s.food=bound(s.food+8,0,30);s.event=Trade;
@@ -194,10 +226,12 @@ inline void tick(State &s) {
     }else if(s.goal==Gather){
         s.food=bound(s.food+3+random(s,5)+(s.charm==1),0,30);s.event=Forage;
         if(s.food>=14)s.intent=Explore;
+    }else if(s.intent==SeekRuins&&!s.pending.id&&t==Ruins){
+        beginEncounter(s,RuinGate);
     }else {
         move(s,false);t=terrain(s.seed,s.x,s.y);uint32_t roll=random(s,100);
         if(t!=Town&&roll<17){s.encounters=add16(s.encounters,1);beginEncounter(s,Wildlife);}
-        else if(t==Ruins&&roll<65)beginEncounter(s,RuinGate);
+        else if(t==Ruins&&!s.pending.id&&(roll<65||s.intent==SeekRuins))beginEncounter(s,RuinGate);
         else if(roll<36){s.gold=add16(s.gold,3+random(s,8));s.event=Found;gain(s,2);}
         else if(roll<56){s.food=bound(s.food+2+random(s,4),0,30);s.event=Forage;}
         else s.event=Travel;

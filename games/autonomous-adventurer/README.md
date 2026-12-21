@@ -1,4 +1,4 @@
-# Autonomous Adventurer — v0.2
+# Autonomous Adventurer — v0.3
 
 A living pocket RPG. An independent adventurer explores a seeded landscape,
 forages, fights wildlife, enters ruins, discovers relics, improves equipment and
@@ -63,3 +63,23 @@ a new adventure. Progress pauses while power is disconnected.
     /tmp/adventure-test
 
 See ROADMAP.md for the working development handoff.
+
+## v0.3 companion expansion
+
+A ruin's Enter choice now queues one persistent phone expedition, instead of
+immediate ruin loot. The adventurer keeps moving; no additional ruins stack.
+Connect an Android phone via Bluetooth Classic to see the full adventure
+snapshot, 9x9 map, journal, and guardian commands (including seeking ruins
+or towns). Play the generated Rune Vault mini-game offline after syncing,
+then reconnect to submit the route and claim rewards.
+
+The ESP32 validates routes and atomically saves a successful claim; stale and
+duplicate claims cannot grant duplicate rewards. v0.1/v0.2 saves are migrated
+into a separate state3 NVS key. Do not erase flash. The huge_app partition
+profile accommodates the Bluetooth library on a 4 MB ESP32; it retains the
+standard NVS partition location. The firmware display shows a pending ruin
+when one is available.
+
+See [Android companion setup](companion/README.md) and
+[Bluetooth protocol](companion/PROTOCOL.md). The APK build is part of GitHub
+Actions. This firmware and app require real device validation.

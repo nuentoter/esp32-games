@@ -1,0 +1,40 @@
+# Pocket Adventurer Android companion
+
+Android 8.0+ (API 26), Bluetooth Classic SPP on the original ESP32.
+No Internet, location permission, ads, accounts, or extra hardware needed.
+The phone uses a paired encrypted RFCOMM connection and requests Android's
+Nearby devices permission only on Android 12+.
+
+## Install
+Use the repository's **Autonomous Adventurer** Actions workflow. Run it from
+main if no build was automatically triggered. Open a successful run and download
+the **pocket-adventurer-android** artifact, unzip it, and install app-debug.apk
+on your phone. Android may ask you to allow installation from that source.
+This is a debug-signed development APK, not a Play Store release.
+
+To build with Android Studio open this companion directory as a Gradle project,
+or run `gradle assembleDebug` with JDK 17, Gradle 8.9, and Android SDK 35.
+The APK appears in app/build/outputs/apk/debug/app-debug.apk.
+
+## Connect
+1. Flash v0.3 firmware using PlatformIO (do not erase flash).
+2. On Android, open Bluetooth settings and pair **Pocket Adventurer**.
+   Match the numeric code with the ESP32 screen; hold its button to accept
+   or tap to reject. The request times out after 30 seconds.
+3. Open the companion, tap Connect, grant Nearby devices permission if asked,
+   then select the paired Pocket Adventurer. No scanning or location needed.
+4. The Adventure tab shows live character, current location, equipment,
+   personality, stats, map, and commands. Journal shows the 12 persisted events.
+5. The Ruin tab opens the currently pending expedition. Navigate the maze,
+   collect its three runes, reach the gate and claim rewards.
+
+Once a ruin has been synchronized to the phone, it can be played without a
+Bluetooth connection. The route is stored locally; reconnect to claim rewards.
+The ESP32 is authoritative and validates the entire route. The world continues
+while the expedition is pending. No second ruin is offered until the current
+one is claimed. A repeated claim cannot grant duplicate rewards.
+
+The app retains its latest snapshot and puzzle for offline viewing; this is
+not a cloud sync, and it does not simulate the ESP32 while disconnected.
+The app currently supports Android only; iOS does not support this ordinary
+Classic SPP flow. Use in a trusted local environment.

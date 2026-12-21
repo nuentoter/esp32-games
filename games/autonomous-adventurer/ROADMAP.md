@@ -24,7 +24,12 @@ or Nomad until the user chooses to move to them.
       autonomous timeout, old save migration and persistence on physical board.
 - [ ] Tune encounter frequency, progression and character behavior from playtest.
 
-## v0.3 — a living world
+## v0.3 — companion and living world
+- [x] Android companion source: Bluetooth SPP, snapshot, map, journal and advice.
+- [x] One persistent pending ruin, offline rune maze, validated reward claim.
+- [x] Native tests for one-slot behavior, stale/duplicate completion, v0.2 migration.
+- [ ] Compile ESP32 and APK, verify Bluetooth numeric pairing, live sync and offline claim on hardware.
+- [ ] Cross-language maze test via CI (JDK compiler unavailable locally).
 - NPC relationships, quests, unique landmark discovery and item histories.
 - Richer event chains and combat choices, camps and resource gathering.
 - Distinct original sprites, weather and improved terrain composition.
