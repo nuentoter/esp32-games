@@ -21,6 +21,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/weather_test.cpp -o /tmp/weather-test
           /tmp/weather-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/personality_test.cpp -o /tmp/personality-test
+          /tmp/personality-test
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

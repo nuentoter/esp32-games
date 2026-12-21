@@ -5,8 +5,8 @@ by default, honest model forecasts. Independent of the games and their saves.
 
 - v0.1: HTTPS weather + city/ZIP geocoding, 66 condition-specific rude phrases,
   clean switch, three-day forecast, units, Wi-Fi setup AP, stale/failure labels.
-- v0.2: more visual personality, animated weather, hourly breakdown,
-  additional lines, mood intensity, better geocoding disambiguation.
+- v0.2: Gus animated mascot + 11 mood backdrops, 330 weather-conditioned dialogue variants, three profanity levels, six hourly readings, daily verdict, seasonal and idle remarks. Preserves v0.1 config layout and adds saved-password retention.
+- v0.2.x: optional more bespoke art, further dialogue, better geocoding disambiguation and accessibility.
 - v0.3: optional severe-weather alert feed with clear official attribution
   and no jokes obscuring alert content; more settings and accessibility.
 - v0.4: optional phone companion or clock/alarm features if requested.

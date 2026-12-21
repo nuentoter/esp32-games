@@ -15,7 +15,7 @@ struct Config {
 };
 inline bool terminated(const char*s,size_t n){return memchr(s,0,n)!=nullptr;}
 inline bool valid(const Config&c){
-    if(c.magic!=CONFIG_MAGIC||!terminated(c.ssid,sizeof c.ssid)||!terminated(c.password,sizeof c.password)||!terminated(c.place,sizeof c.place)||!terminated(c.country,sizeof c.country)||!c.ssid[0]||!c.place[0]||c.coordinates>1||c.metric>1||c.clean>1)return false;
+    if(c.magic!=CONFIG_MAGIC||!terminated(c.ssid,sizeof c.ssid)||!terminated(c.password,sizeof c.password)||!terminated(c.place,sizeof c.place)||!terminated(c.country,sizeof c.country)||!c.ssid[0]||!c.place[0]||c.coordinates>1||c.metric>1||c.clean>2)return false;
     size_t n=strlen(c.password);if(n&&(n<8||n>63))return false;
     if(c.country[0]&&(!(c.country[0]>='A'&&c.country[0]<='Z')||!(c.country[1]>='A'&&c.country[1]<='Z')||c.country[2]))return false;
     return !c.coordinates||(isfinite(c.lat)&&isfinite(c.lon)&&c.lat>=-90&&c.lat<=90&&c.lon>=-180&&c.lon<=180);
@@ -25,11 +25,16 @@ struct Save {Config config;uint32_t crc;};
 inline Save pack(const Config&c){Save s{};s.config=c;s.crc=crc32(&s.config,sizeof(Config));return s;}
 inline bool unpack(const Save&s,Config&c){if(s.crc!=crc32(&s.config,sizeof(Config))||!valid(s.config))return false;c=s.config;return true;}
 struct Day {char date[11];float high,low;uint8_t code,chance;};
+struct Hour {char time[17];float temp;uint8_t code,chance;};
+constexpr unsigned HOURS=6;
 struct Report {
     char place[65],observed[17];
     float temp,feels,wind,gust,precip;
     uint8_t humidity,code,day;
     Day days[4];
+    Hour hours[HOURS];
+    uint8_t hourCount;
+    bool northern;
     uint32_t fetchedMs;
     bool valid;
 };
@@ -77,6 +82,12 @@ static const char* const rude[MoodCount][QUIPS]={
 };
 static const char* const clean[MoodCount]={"The sky is throwing a tantrum.","The shovel sends its condolences.","Apparently joy was too much to ask.","The world forgot to finish rendering.","Outside is an oven with trees.","Your toes have filed a complaint.","Your hair never stood a chance.","Fifty shades of boring gray.","A decent day. Suspicious.","The sun finally clocked out.","The forecast shrugged."};
 inline const char* quip(Mood m,unsigned n,bool safe){if(m>=MoodCount)m=Unknown;return safe?clean[m]:rude[m][n%QUIPS];}
+// Preserve the v0.1 Config layout: clean 0=foul, 1=sarcastic, 2=unhinged.
+constexpr size_t LEGACY_CONFIG_SIZE=184;
+static_assert(sizeof(Config)==LEGACY_CONFIG_SIZE,"v0.1 config layout must remain unchanged");
+inline bool futureHour(const char*stamp,const char*current){return stamp&&current&&strlen(stamp)==16&&strlen(current)==16&&strcmp(stamp,current)>0;}
+inline unsigned localHour(const Report&r){return unsigned((r.observed[11]-'0')*10+r.observed[12]-'0');}
+inline unsigned summaryDay(const Report&r){return localHour(r)>=18?1:0;}
 inline int rounded(float v){return int(lroundf(v));}
 inline int temperature(float c,bool metric){return rounded(metric?c:c*1.8f+32);}
 inline int speed(float k,bool metric){return rounded(metric?k:k*0.621371f);}

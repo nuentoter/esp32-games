@@ -11,6 +11,8 @@
 #include <time.h>
 #include "weather_logic.h"
 #include "weather_ca.h"
+#include "personality.h"
+#include "mascot.h"
 
 using namespace bastard;
 constexpr int MOSI_PIN=23,SCLK_PIN=18,CS_PIN=15,DC_PIN=2,RST_PIN=4,BL_PIN=32;
@@ -37,7 +39,7 @@ struct Snapshot {Report report;Status status;char error[64];};
 QueueHandle_t updates=nullptr;
 TaskHandle_t workerHandle=nullptr;
 Snapshot shown{};
-uint8_t page=0;unsigned jokeNonce=0;uint32_t lastDraw=0,started=0,lastRaw=0,pressAt=0;
+uint8_t page=0;unsigned jokeNonce=0;uint32_t lastDraw=0,started=0,lastRaw=0,pressAt=0,lastJoke=0;
 bool raw=false,down=false;uint32_t noticeUntil=0;const char* notice="";
 void textAt(int x,int y,const char*s,uint16_t c=WHITE,uint8_t size=1){frame.setTextSize(size);frame.setCursor(x,y);frame.setTextColor(c);frame.print(s);frame.setTextSize(1);}
 void clipped(int x,int y,const char*s,unsigned n,uint16_t c=WHITE){char b[27]{};if(n>26)n=26;unsigned len=strlen(s);for(unsigned i=0;i<len&&i<n;i++){unsigned char v=s[i];b[i]=v>=32&&v<127?v:'?';}if(len>n&&n>2){b[n-2]='.';b[n-1]='.';}textAt(x,y,b,c);}
@@ -62,6 +64,14 @@ bool parseReport(const DynamicJsonDocument&doc,const char*place,Report&r){
     JsonObjectConst c=doc["current"],d=doc["daily"];const char*stamp=c["time"]|"";
     if(!dateText(stamp,16)||!num(c["temperature_2m"],r.temp,-100,100)||!num(c["apparent_temperature"],r.feels,-150,150)||!num(c["wind_speed_10m"],r.wind,0,500)||!num(c["wind_gusts_10m"],r.gust,0,700)||!num(c["precipitation"],r.precip,0,1000)||!small(c["relative_humidity_2m"],r.humidity,0,100)||!small(c["weather_code"],r.code,0,255)||!small(c["is_day"],r.day,0,1))return false;
     for(int i=0;i<4;i++){Day&a=r.days[i];const char*date=d["time"][i]|"";if(!dateText(date,10)||!num(d["temperature_2m_max"][i],a.high,-100,100)||!num(d["temperature_2m_min"][i],a.low,-100,100)||a.low>a.high||!small(d["weather_code"][i],a.code,0,255)||!small(d["precipitation_probability_max"][i],a.chance,0,100))return false;snprintf(a.date,sizeof a.date,"%s",date);}
+    // Optional hourly section: keep the core report usable if a provider omits it.
+    JsonObjectConst h=doc["hourly"];JsonArrayConst times=h["time"];
+    for(unsigned i=0;i<times.size()&&r.hourCount<HOURS;i++){
+        const char*t=times[i]|"";if(!dateText(t,16)||!futureHour(t,stamp))continue;
+        Hour a{};if(!num(h["temperature_2m"][i],a.temp,-100,100)||!small(h["weather_code"][i],a.code,0,255))continue;
+        if(!small(h["precipitation_probability"][i],a.chance,0,100))a.chance=255;
+        snprintf(a.time,sizeof a.time,"%s",t);r.hours[r.hourCount++]=a;
+    }
     snprintf(r.observed,sizeof r.observed,"%s",stamp);snprintf(r.place,sizeof r.place,"%s",place);r.fetchedMs=millis();r.valid=true;return true;
 }
 bool resolve(float&lat,float&lon,char*place,size_t n,char*err,size_t en){
@@ -87,11 +97,11 @@ void weatherWorker(void*){
                 if(!located){publish(s,Locating);located=resolve(lat,lon,place,sizeof place,err,sizeof err);if(!located)publish(s,Failed,err);}
                 if(located){
                     publish(s,Fetching);
-                    String url="https://api.open-meteo.com/v1/forecast?latitude="+String(lat,5)+"&longitude="+String(lon,5)+"&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm";
-                    DynamicJsonDocument doc(12288);Report next{};
+                    String url="https://api.open-meteo.com/v1/forecast?latitude="+String(lat,5)+"&longitude="+String(lon,5)+"&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,precipitation,wind_speed_10m,wind_gusts_10m&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm";
+                    DynamicJsonDocument doc(24576);Report next{};
                     if(!getJson(url,doc,err,sizeof err))publish(s,Failed,err);
                     else if(!parseReport(doc,place,next))publish(s,Failed,"Incomplete weather data.");
-                    else{s.report=next;publish(s,Ready);waitMs=900000;}
+                    else{next.northern=lat>=0;s.report=next;publish(s,Ready);waitMs=900000;}
                 }
             }
         }
@@ -102,15 +112,16 @@ void weatherWorker(void*){
 String escapeHtml(const char*s){String o;for(;*s;s++){switch(*s){case '&':o+="&amp;";break;case '<':o+="&lt;";break;case '>':o+="&gt;";break;case '"':o+="&quot;";break;case '\'':o+="&#39;";break;default:o+=*s;}}return o;}
 void configPage(){
     String h=F("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Weather Bastard setup</title><style>body{background:#172333;color:#f7f2df;font:16px system-ui;max-width:520px;margin:24px auto;padding:0 16px}h1{color:#ffd643}label{display:block;margin:14px 0}input:not([type=checkbox]),select,button{box-sizing:border-box;width:100%;padding:12px;font:inherit;border:1px solid #67778a;border-radius:6px}input,select{background:#263a4d;color:white}button{background:#ffd643;color:#13212f;font-weight:bold;margin-top:16px}small{color:#c0cbd5}</style><h1>Weather Bastard</h1><p>Set up your angry little forecast.</p><form method=POST action=/save><input type=hidden name=token value='");
-    h+=token;h+=F("'><label>Wi-Fi network (2.4 GHz)<input name=ssid required maxlength=32 value=\"");h+=escapeHtml(cfg.ssid);h+=F("\"></label><label>Wi-Fi password<input type=password name=pass maxlength=63 autocomplete=new-password></label><small>Leave blank for an open network, or re-enter the existing password.</small><label>Town / ZIP / location label<input name=place required maxlength=64 value=\"");h+=escapeHtml(cfg.place);h+=F("\"></label><label>Country code (optional, e.g. US)<input name=country maxlength=2 value=\"");h+=escapeHtml(cfg.country);h+=F("\"></label><small>Town/ZIP lookup uses the first matching result. Verify the resolved place on the device. For exact choice, enter both coordinates.</small><label>Latitude (optional)<input name=lat type=number step=any min=-90 max=90 value='");
-    if(cfg.coordinates)h+=String(cfg.lat,5);h+=F("'></label><label>Longitude (optional)<input name=lon type=number step=any min=-180 max=180 value='");if(cfg.coordinates)h+=String(cfg.lon,5);h+=F("'></label><label>Units<select name=metric><option value=0");if(!cfg.metric)h+=" selected";h+=F(">Fahrenheit / mph</option><option value=1");if(cfg.metric)h+=" selected";h+=F(">Celsius / km/h</option></select></label><label><input type=checkbox name=clean value=1");if(cfg.clean)h+=" checked";h+=F("> Clean language (boring, but optional)</label><button>Save and restart</button></form><p><small>Weather by Open-Meteo. Location goes to the forecast provider; Wi-Fi credentials stay on your device. Setup is a local, password-protected Wi-Fi network.</small></p>");
+    h+=token;h+=F("'><label>Wi-Fi network (2.4 GHz)<input name=ssid required maxlength=32 value=\"");h+=escapeHtml(cfg.ssid);h+=F("\"></label><label>Wi-Fi password<input type=password name=pass maxlength=63 autocomplete=new-password></label><small>Leave blank for an open network, or check the option below to keep the saved password.</small><label><input type=checkbox name=keep value=1 checked> Keep existing password if network unchanged and password blank</label><label>Town / ZIP / location label<input name=place required maxlength=64 value=\"");h+=escapeHtml(cfg.place);h+=F("\"></label><label>Country code (optional, e.g. US)<input name=country maxlength=2 value=\"");h+=escapeHtml(cfg.country);h+=F("\"></label><small>Town/ZIP lookup uses the first matching result. Verify the resolved place on the device. For exact choice, enter both coordinates.</small><label>Latitude (optional)<input name=lat type=number step=any min=-90 max=90 value='");
+    if(cfg.coordinates)h+=String(cfg.lat,5);h+=F("'></label><label>Longitude (optional)<input name=lon type=number step=any min=-180 max=180 value='");if(cfg.coordinates)h+=String(cfg.lon,5);h+=F("'></label><label>Units<select name=metric><option value=0");if(!cfg.metric)h+=" selected";h+=F(">Fahrenheit / mph</option><option value=1");if(cfg.metric)h+=" selected";h+=F(">Celsius / km/h</option></select></label><label>Personality<select name=level><option value=1");if(cfg.clean==1)h+=" selected";h+=F(">Sarcastic (no swearing)</option><option value=0");if(cfg.clean==0)h+=" selected";h+=F(">Foul-mouthed</option><option value=2");if(cfg.clean==2)h+=" selected";h+=F(">Absolutely Unhinged</option></select></label><button>Save and restart</button></form><p><small>Weather by Open-Meteo. Location goes to the forecast provider; Wi-Fi credentials stay on your device. Setup is a local, password-protected Wi-Fi network.</small></p>");
     server.send(200,"text/html",h);
 }
 bool parseFloat(const String&v,float&out){char*end=nullptr;out=strtof(v.c_str(),&end);return end!=v.c_str()&&*end==0&&isfinite(out);}
 void saveSetup(){
     if(server.arg("token")!=token){server.send(403,"text/plain","Invalid setup token.");return;}
     String ssid=server.arg("ssid"),pass=server.arg("pass"),place=server.arg("place"),country=server.arg("country"),lat=server.arg("lat"),lon=server.arg("lon");place.trim();country.trim();country.toUpperCase();
-    Config next{};next.magic=CONFIG_MAGIC;next.coordinates=lat.length()||lon.length();next.metric=server.arg("metric")=="1";next.clean=server.arg("clean")=="1";
+    if(!pass.length()&&server.arg("keep")=="1"&&ssid==cfg.ssid)pass=cfg.password;
+    Config next{};next.magic=CONFIG_MAGIC;next.coordinates=lat.length()||lon.length();next.metric=server.arg("metric")=="1";next.clean=server.arg("level")=="1"?1:server.arg("level")=="2"?2:0;
     if(ssid.length()>32||pass.length()>63||place.length()>64||country.length()>2||(next.coordinates&&(!parseFloat(lat,next.lat)||!parseFloat(lon,next.lon)))){server.send(400,"text/plain","Invalid settings. Go back and check the form.");return;}
     ssid.toCharArray(next.ssid,sizeof next.ssid);pass.toCharArray(next.password,sizeof next.password);place.toCharArray(next.place,sizeof next.place);country.toCharArray(next.country,sizeof next.country);
     if(!valid(next)||!storage){server.send(400,"text/plain","Invalid settings or unavailable storage.");return;}
@@ -139,24 +150,43 @@ void render(uint32_t now){
     frame.fillScreen(BG);char b[40];
     if(setupMode){header("SETUP");center(15,"Join Wi-Fi:",MUTED);center(25,"WeatherBastard-Setup",YELLOW);snprintf(b,sizeof b,"Password: %s",apPassword);center(37,b);center(49,"Open 192.168.4.1",CYAN);center(61,"Set location & Wi-Fi");footer("Local setup / no internet");pushFrame();return;}
     const Report&r=shown.report;
-    if(!r.valid){header("WEATHER BASTARD");center(16,statusText(shown.status),YELLOW);body(shown.status==Failed?shown.error:"Give the damn thing a minute.",4,33,3,WHITE);footer("Hold 4s: setup");pushFrame();return;}
+    if(!r.valid){header("WEATHER BASTARD");center(16,statusText(shown.status),YELLOW);body(shown.status==Failed?shown.error:cfg.clean==1?"Give it a minute.":"Give the damn thing a minute.",4,33,3,WHITE);footer("Hold 4s: setup");pushFrame();return;}
     header(r.place);bool old=stale(shown,now);
     if(page==0){
+        mascot::paint(frame,mood(r),now);
         snprintf(b,sizeof b,"%d%c",temperature(r.temp,cfg.metric),cfg.metric?'C':'F');textAt(4,14,b,YELLOW,2);
-        icon(139,27,conditions(r.code,r.day));
         snprintf(b,sizeof b,"Feels %d%c",temperature(r.feels,cfg.metric),cfg.metric?'C':'F');textAt(4,31,b,MUTED);
-        clipped(4,40,conditionName(r.code,r.day),20,CYAN);
-        frame.fillRect(0,49,160,27,PANEL);body(quip(mood(r),jokeNonce+r.fetchedMs/1000,cfg.clean),4,50,3,WHITE,25);
+        clipped(4,40,conditionName(r.code,r.day),15,CYAN);
+        frame.fillRect(0,49,160,27,PANEL);
+        char phrase[100];unsigned q=jokeNonce+r.fetchedMs/1000;
+        if(jokeNonce%7==6)snprintf(phrase,sizeof phrase,"%s",idleLine(cfg.clean,q));
+        else if(jokeNonce%7==3)snprintf(phrase,sizeof phrase,"%s",seasonalLine(r,cfg.clean));
+        else dialogue(phrase,sizeof phrase,mood(r),q,cfg.clean);
+        body(phrase,4,50,3,WHITE,25);
     }else if(page==1){
         center(13,"NEXT 3 DAYS",YELLOW);
         for(int i=1;i<4;i++){const Day&d=r.days[i];int y=25+(i-1)*16;snprintf(b,sizeof b,"%.5s  %d/%d%c  %u%%",d.date+5,temperature(d.high,cfg.metric),temperature(d.low,cfg.metric),cfg.metric?'C':'F',d.chance);clipped(3,y,b,26,WHITE);clipped(3,y+8,conditionName(d.code,true),26,CYAN);}
-    }else if(page==2){
+    }else if(page==2||page==3){
+        center(13,page==2?"NEXT HOURS 1-3":"NEXT HOURS 4-6",YELLOW);
+        unsigned begin=page==2?0:3;
+        if(r.hourCount<=begin)center(35,"Hourly data unavailable",MUTED);
+        for(unsigned j=0;j<3&&begin+j<r.hourCount;j++){const Hour&a=r.hours[begin+j];int y=25+j*16;
+            char chance[8];if(a.chance<=100)snprintf(chance,sizeof chance,"%u%%",a.chance);else snprintf(chance,sizeof chance,"--");
+            snprintf(b,sizeof b,"%.5s %d%c   %s",a.time+11,temperature(a.temp,cfg.metric),cfg.metric?'C':'F',chance);clipped(3,y,b,26,WHITE);
+            clipped(3,y+8,conditionName(a.code,true),26,CYAN);
+        }
+    }else if(page==4){
         center(13,"THE BORING DETAILS",YELLOW);
         snprintf(b,sizeof b,"Wind %d %s",speed(r.wind,cfg.metric),cfg.metric?"km/h":"mph");textAt(4,25,b);
         snprintf(b,sizeof b,"Gusts %d %s",speed(r.gust,cfg.metric),cfg.metric?"km/h":"mph");textAt(4,34,b);
         snprintf(b,sizeof b,"Humidity %u%%",r.humidity);textAt(4,43,b);
         snprintf(b,sizeof b,"Precip %.2f %s",precipitation(r.precip,cfg.metric),cfg.metric?"mm":"in");textAt(4,52,b);
         snprintf(b,sizeof b,"Today %d/%d%c",temperature(r.days[0].high,cfg.metric),temperature(r.days[0].low,cfg.metric),cfg.metric?'C':'F');textAt(4,61,b);
+    }else if(page==5){
+        unsigned d=summaryDay(r);center(13,d?"EVENING: TOMORROW":"TODAY'S VERDICT",YELLOW);
+        snprintf(b,sizeof b,"%d/%d%c  Rain/snow %u%%",temperature(r.days[d].high,cfg.metric),temperature(r.days[d].low,cfg.metric),cfg.metric?'C':'F',r.days[d].chance);clipped(3,24,b,26,WHITE);
+        clipped(3,33,conditionName(r.days[d].code,true),26,CYAN);
+        char phrase[100];dailyLine(phrase,sizeof phrase,r,cfg.clean,jokeNonce+r.fetchedMs/1000);body(phrase,3,45,3,WHITE,25);
     }else{
         center(13,"STATUS",YELLOW);clipped(4,25,r.place,25);snprintf(b,sizeof b,"Model: %s",r.observed);clipped(4,34,b,25);snprintf(b,sizeof b,"Fetched %lu min ago",(unsigned long)((now-r.fetchedMs)/60000));textAt(4,43,b);clipped(4,52,shown.status==Failed?shown.error:statusText(shown.status),25,old?RED:GREEN);textAt(4,61,"Data: Open-Meteo",MUTED);
     }
@@ -172,7 +202,7 @@ void input(uint32_t now){
         uint32_t duration=now-pressAt;if(setupMode)return;
         if(duration>=4000){if(storage&&prefs.putBool("setup",true)==1){ESP.restart();}else{notice="Cannot save setup flag";noticeUntil=now+1500;}}
         else if(duration>=900){if(workerHandle&&now-started>=30000){started=now;xTaskNotifyGive(workerHandle);jokeNonce++;notice="Fetching weather...";}else{jokeNonce++;notice="Wait before refreshing";}noticeUntil=now+1400;}
-        else{page=(page+1)%4;if(page==0)jokeNonce++;}
+        else{page=(page+1)%7;if(page==0){jokeNonce++;lastJoke=now;}}
     }}
 }
 void setup(){
@@ -181,6 +211,6 @@ void setup(){
     storage=prefs.begin("weatherbastard",false);Save save{};bool ok=storage&&prefs.getBytesLength("config1")==sizeof save&&prefs.getBytes("config1",&save,sizeof save)==sizeof save&&unpack(save,cfg);
     if(!ok||prefs.getBool("setup",false))startSetup();
     else{updates=xQueueCreate(1,sizeof(Snapshot));shown.status=Connecting;if(!updates||xTaskCreate(weatherWorker,"weather",12288,nullptr,1,&workerHandle)!=pdPASS){shown.status=Failed;snprintf(shown.error,sizeof shown.error,"Worker unavailable; restart.");}}
-    started=millis()-30000U;Serial.println("Weather Bastard v0.1");render(millis());
+    started=millis()-30000U;lastJoke=millis();Serial.println("Weather Bastard v0.2");render(millis());
 }
-void loop(){uint32_t now=millis();input(now);if(setupMode){server.handleClient();if(rebootPending&&int32_t(now-rebootAt)>=0)ESP.restart();}else if(updates)xQueuePeek(updates,&shown,0);if(now-lastDraw>=200){lastDraw=now;render(now);}delay(8);}
+void loop(){uint32_t now=millis();input(now);if(setupMode){server.handleClient();if(rebootPending&&int32_t(now-rebootAt)>=0)ESP.restart();}else if(updates)xQueuePeek(updates,&shown,0);if(!setupMode&&page==0&&shown.report.valid&&now-lastJoke>=40000){lastJoke=now;jokeNonce++;}if(now-lastDraw>=200){lastDraw=now;render(now);}delay(8);}

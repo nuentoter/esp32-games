@@ -1,4 +1,4 @@
-# Weather Bastard v0.1
+# Weather Bastard v0.2
 
 A foul-mouthed pocket weather station for the IdeaSpark ESP32 1.9-inch TFT.
 Real weather, unnecessarily hostile commentary. The weather is the insult
@@ -30,15 +30,14 @@ pio run -e ideaspark_19 -t upload
    The device will connect, synchronize a clock for HTTPS and retrieve the
    forecast. This normally takes a few seconds to a minute.
 
-The language defaults to foul-mouthed. Clean language is optional in setup.
+The language defaults to foul-mouthed; choose Sarcastic (no swearing), Foul-mouthed, or Absolutely Unhinged in setup. Existing v0.1 Wi-Fi, location, units and clean-language settings remain compatible. Leave the saved password blank and keep the checked password-retention option to change personality without re-entering it (same SSID only).
 No API key, SD card, external sensors or native phone app required.
 
 ## Button
 
-- Tap: cycle Now, next three days, details, connection/data status.
+- Tap: cycle Now, next three days, next hours 1–3, next hours 4–6, details, daily verdict, connection/data status.
 - Hold 0.9–4 seconds and release: request refresh (30-second manual cooldown).
-- Hold at least 4 seconds and release: reboot into setup. Re-enter the password
-  when editing settings; an empty password means an open network.
+- Hold at least 4 seconds and release: reboot into setup. The setup page can retain your saved password for the same SSID; uncheck the retention option to intentionally use an open network.
 
 The current display is temperature, feels-like, weather code, and a phrase
 chosen by conditions: thunder, snow, rain, fog, heat, cold, wind, clouds, clear,
@@ -46,7 +45,7 @@ night, or unknown. Details show humidity, wind/gusts, current-interval
 precipitation and today's high/low. The forecast shows daily high/low,
 maximum precipitation probability and condition for tomorrow and the following
 two days. The status screen shows resolved place, local model timestamp and
-the last successful fetch time.
+the last successful fetch time. The next six hourly readings include local time, temperature, weather and precipitation probability (or -- if unavailable). The daily verdict uses today before 18:00 local model time, and tomorrow after 18:00. Gus, an angry animated cloud, changes expression, accessories and weather backdrop with all 11 conditions. The current page rotates dialogue every 40 seconds, including occasional complaints and seasonal lines. The three levels include 330 tested unique weather-conditioned dialogue variants (110 per level), plus separate idle and seasonal lines. Maine-specific winter jokes appear when the location label identifies Maine.
 
 ## Network and data
 
@@ -77,10 +76,10 @@ want to keep the other games' saves. No credentials are committed to Git.
 ```sh
 g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/weather_test.cpp -o /tmp/weather-test
 /tmp/weather-test
+g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/personality_test.cpp -o /tmp/personality-test
+/tmp/personality-test
 ```
 
 The hardware profile matches the existing games: landscape 320×170 ST7789,
 BOOT GPIO0, optional GPIO21, backlight GPIO32, 160×85 RGB565 canvas scaled 2x.
-CI verifies logic and firmware compilation. Live Wi-Fi, geocoding, TLS
-certificates, actual weather retrieval and display/button behavior require a
-physical board test.
+v0.1 was tested successfully by the user. CI verifies v0.2 logic, animation bounds and firmware compilation; the enhanced hourly data, mascot, personality setup, refresh and display/button behavior still require a physical board test.
