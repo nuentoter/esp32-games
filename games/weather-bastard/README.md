@@ -1,4 +1,4 @@
-# Weather Bastard v0.2
+# Weather Bastard v0.2.1
 
 A foul-mouthed pocket weather station for the IdeaSpark ESP32 1.9-inch TFT.
 Real weather, unnecessarily hostile commentary. The weather is the insult
@@ -19,7 +19,7 @@ pio run -e ideaspark_19 -t upload
 1. The display shows the temporary Wi-Fi network WeatherBastard-Setup and its
    randomly generated eight-digit password.
 2. Join that network on your phone. It has no internet; choose to stay connected.
-3. In your phone browser open http://192.168.4.1.
+3. A captive-portal login may appear automatically. Otherwise enter the full HTTP address shown on the device (normally http://192.168.4.1/). Disable mobile data/VPN temporarily if the phone routes traffic away from this no-internet AP. Never switch to HTTPS. If joining after a reboot, forget the old Wi-Fi network and use the newly displayed password.
 4. Enter your 2.4 GHz Wi-Fi network name and password, town or postal code,
    optional country code (US, CA, etc.), and preferred units. For a more precise
    choice, enter both latitude and longitude and a location label. If using town
@@ -83,3 +83,7 @@ g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/personality_test.cpp -o /tm
 The hardware profile matches the existing games: landscape 320×170 ST7789,
 BOOT GPIO0, optional GPIO21, backlight GPIO32, 160×85 RGB565 canvas scaled 2x.
 v0.1 was tested successfully by the user. CI verifies v0.2 logic, animation bounds and firmware compilation; the enhanced hourly data, mascot, personality setup, refresh and display/button behavior still require a physical board test.
+
+## Setup connection troubleshooting
+
+The screen shows the actual portal address and connected client count. If the page times out, open the displayed IP followed by /health; a plain-text OK verifies HTTP without the full web form. On Linux, from a laptop connected to the setup network, run `curl -v --connect-timeout 5 http://192.168.4.1/health`. Serial monitor at 115200 prints AP startup, client count, free heap and HTTP request events without revealing passwords. If needed, power cycle while in setup; previously saved settings are retained. This update makes the AP IP explicit, adds captive DNS and a health endpoint, and minimizes TFT redraws in setup. Actual phone routing still needs a physical test.

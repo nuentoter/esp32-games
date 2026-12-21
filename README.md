@@ -7,7 +7,7 @@ has its own firmware, hardware profile, tests and development handoff.
 | --- | --- |
 | [Autonomous Adventurer](games/autonomous-adventurer) | v0.7 — lifetime and generational legacy |
 | [Pocket Fishing](games/pocket-fishing) | v0.1.1 — cozy 16-bit art, fishing and collection |
-| [Weather Bastard](games/weather-bastard) | v0.2 — animated mascot, profanity tiers, hourly forecast |
+| [Weather Bastard](games/weather-bastard) | v0.2.1 — animated mascot, hourly forecast, improved Wi-Fi setup |
 | Nomad | Planned |
 
 Development proceeds one game at a time. Target hardware: IdeaSpark ESP32

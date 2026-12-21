@@ -4,6 +4,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
+#include <DNSServer.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <Adafruit_GFX.h>
@@ -29,6 +30,11 @@ Adafruit_ST7789 tft(CS_PIN,DC_PIN,RST_PIN);
 GFXcanvas16 frame(160,85);
 Preferences prefs;
 WebServer server(80);
+DNSServer dnsServer;
+IPAddress portalIP(192,168,4,1),portalMask(255,255,255,0);
+bool portalReady=false,dnsReady=false;
+uint8_t portalClients=255;
+uint32_t portalLastLog=0;
 Config cfg{};
 bool storage=false,setupMode=false,rebootPending=false;
 uint32_t rebootAt=0;
@@ -111,6 +117,7 @@ void weatherWorker(void*){
 }
 String escapeHtml(const char*s){String o;for(;*s;s++){switch(*s){case '&':o+="&amp;";break;case '<':o+="&lt;";break;case '>':o+="&gt;";break;case '"':o+="&quot;";break;case '\'':o+="&#39;";break;default:o+=*s;}}return o;}
 void configPage(){
+    Serial.println("Setup HTTP: GET /");
     String h=F("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Weather Bastard setup</title><style>body{background:#172333;color:#f7f2df;font:16px system-ui;max-width:520px;margin:24px auto;padding:0 16px}h1{color:#ffd643}label{display:block;margin:14px 0}input:not([type=checkbox]),select,button{box-sizing:border-box;width:100%;padding:12px;font:inherit;border:1px solid #67778a;border-radius:6px}input,select{background:#263a4d;color:white}button{background:#ffd643;color:#13212f;font-weight:bold;margin-top:16px}small{color:#c0cbd5}</style><h1>Weather Bastard</h1><p>Set up your angry little forecast.</p><form method=POST action=/save><input type=hidden name=token value='");
     h+=token;h+=F("'><label>Wi-Fi network (2.4 GHz)<input name=ssid required maxlength=32 value=\"");h+=escapeHtml(cfg.ssid);h+=F("\"></label><label>Wi-Fi password<input type=password name=pass maxlength=63 autocomplete=new-password></label><small>Leave blank for an open network, or check the option below to keep the saved password.</small><label><input type=checkbox name=keep value=1 checked> Keep existing password if network unchanged and password blank</label><label>Town / ZIP / location label<input name=place required maxlength=64 value=\"");h+=escapeHtml(cfg.place);h+=F("\"></label><label>Country code (optional, e.g. US)<input name=country maxlength=2 value=\"");h+=escapeHtml(cfg.country);h+=F("\"></label><small>Town/ZIP lookup uses the first matching result. Verify the resolved place on the device. For exact choice, enter both coordinates.</small><label>Latitude (optional)<input name=lat type=number step=any min=-90 max=90 value='");
     if(cfg.coordinates)h+=String(cfg.lat,5);h+=F("'></label><label>Longitude (optional)<input name=lon type=number step=any min=-180 max=180 value='");if(cfg.coordinates)h+=String(cfg.lon,5);h+=F("'></label><label>Units<select name=metric><option value=0");if(!cfg.metric)h+=" selected";h+=F(">Fahrenheit / mph</option><option value=1");if(cfg.metric)h+=" selected";h+=F(">Celsius / km/h</option></select></label><label>Personality<select name=level><option value=1");if(cfg.clean==1)h+=" selected";h+=F(">Sarcastic (no swearing)</option><option value=0");if(cfg.clean==0)h+=" selected";h+=F(">Foul-mouthed</option><option value=2");if(cfg.clean==2)h+=" selected";h+=F(">Absolutely Unhinged</option></select></label><button>Save and restart</button></form><p><small>Weather by Open-Meteo. Location goes to the forecast provider; Wi-Fi credentials stay on your device. Setup is a local, password-protected Wi-Fi network.</small></p>");
@@ -118,6 +125,7 @@ void configPage(){
 }
 bool parseFloat(const String&v,float&out){char*end=nullptr;out=strtof(v.c_str(),&end);return end!=v.c_str()&&*end==0&&isfinite(out);}
 void saveSetup(){
+    Serial.println("Setup HTTP: POST /save");
     if(server.arg("token")!=token){server.send(403,"text/plain","Invalid setup token.");return;}
     String ssid=server.arg("ssid"),pass=server.arg("pass"),place=server.arg("place"),country=server.arg("country"),lat=server.arg("lat"),lon=server.arg("lon");place.trim();country.trim();country.toUpperCase();
     if(!pass.length()&&server.arg("keep")=="1"&&ssid==cfg.ssid)pass=cfg.password;
@@ -128,10 +136,34 @@ void saveSetup(){
     Save data=pack(next);if(prefs.putBytes("config1",&data,sizeof data)!=sizeof data||prefs.putBool("setup",false)!=1){server.send(500,"text/plain","Could not save settings.");return;}
     server.send(200,"text/html","<meta name=viewport content='width=device-width'><h2>Saved. The device is restarting.</h2><p>Return your phone to your normal Wi-Fi.</p>");rebootPending=true;rebootAt=millis()+1200;
 }
+void redirectPortal(){
+    server.sendHeader("Cache-Control","no-store");
+    server.sendHeader("Location","http://"+WiFi.softAPIP().toString()+"/",true);
+    server.send(302,"text/plain","Open the local Weather Bastard setup page.");
+}
 void startSetup(){
-    setupMode=true;WiFi.mode(WIFI_AP);snprintf(apPassword,sizeof apPassword,"%08lu",(unsigned long)(esp_random()%100000000));snprintf(token,sizeof token,"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());
-    WiFi.softAP("WeatherBastard-Setup",apPassword);
-    server.on("/",HTTP_GET,configPage);server.on("/save",HTTP_POST,saveSetup);server.onNotFound([](){server.sendHeader("Location","/",true);server.send(302,"text/plain","");});server.begin();
+    setupMode=true;WiFi.persistent(false);WiFi.mode(WIFI_AP);
+    snprintf(apPassword,sizeof apPassword,"%08lu",(unsigned long)(esp_random()%100000000));snprintf(token,sizeof token,"%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random());
+    // Configure the address before enabling the AP; report failures instead of silently continuing.
+    bool configured=WiFi.softAPConfig(portalIP,portalIP,portalMask);
+    bool startedAP=WiFi.softAP("WeatherBastard-Setup",apPassword,6,false,4);
+    if(!configured||!startedAP){
+        Serial.printf("Setup AP failed: config=%d start=%d; retrying\n",configured,startedAP);
+        WiFi.softAPdisconnect(true);delay(250);WiFi.mode(WIFI_AP);
+        configured=WiFi.softAPConfig(portalIP,portalIP,portalMask);
+        startedAP=WiFi.softAP("WeatherBastard-Setup",apPassword,1,false,4);
+    }
+    portalReady=startedAP&&WiFi.softAPIP()!=IPAddress(0,0,0,0);
+    if(!portalReady){Serial.println("Setup AP unavailable; reboot to retry");return;}
+    portalIP=WiFi.softAPIP();
+    dnsReady=dnsServer.start(53,"*",portalIP);
+    server.on("/",HTTP_GET,configPage);
+    server.on("/health",HTTP_GET,[](){Serial.println("Setup HTTP: GET /health");server.send(200,"text/plain","Weather Bastard setup server OK");});
+    server.on("/save",HTTP_POST,saveSetup);
+    server.on("/generate_204",HTTP_GET,redirectPortal);server.on("/hotspot-detect.html",HTTP_GET,redirectPortal);
+    server.on("/connecttest.txt",HTTP_GET,redirectPortal);server.on("/ncsi.txt",HTTP_GET,redirectPortal);
+    server.onNotFound(redirectPortal);server.begin();
+    Serial.printf("Setup AP ready: %s; HTTP port 80; DNS=%d; IP config=%d\n",portalIP.toString().c_str(),dnsReady,configured);
 }
 void icon(int x,int y,Mood m){
     if(m==Clear||m==Heat){frame.fillCircle(x,y,8,YELLOW);for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)if(i||j)frame.drawLine(x+i*10,y+j*10,x+i*13,y+j*13,YELLOW);return;}
@@ -148,7 +180,12 @@ void footer(const char*s){frame.fillRect(0,76,160,9,PANEL);clipped(2,77,s,26,MUT
 bool stale(const Snapshot&s,uint32_t now){return s.report.valid&&(s.status==Failed||now-s.report.fetchedMs>1800000);}
 void render(uint32_t now){
     frame.fillScreen(BG);char b[40];
-    if(setupMode){header("SETUP");center(15,"Join Wi-Fi:",MUTED);center(25,"WeatherBastard-Setup",YELLOW);snprintf(b,sizeof b,"Password: %s",apPassword);center(37,b);center(49,"Open 192.168.4.1",CYAN);center(61,"Set location & Wi-Fi");footer("Local setup / no internet");pushFrame();return;}
+    if(setupMode){header("SETUP");
+        if(!portalReady){center(23,"Setup Wi-Fi failed",RED);center(37,"Power cycle to retry");footer("Saved settings unchanged");pushFrame();return;}
+        center(15,"Join Wi-Fi:",MUTED);center(25,"WeatherBastard-Setup",YELLOW);snprintf(b,sizeof b,"Password: %s",apPassword);center(37,b);
+        snprintf(b,sizeof b,"http://%s",portalIP.toString().c_str());center(49,b,CYAN);
+        snprintf(b,sizeof b,"%u device(s) connected",WiFi.softAPgetStationNum());center(61,b);
+        footer("Stay connected / no net");pushFrame();return;}
     const Report&r=shown.report;
     if(!r.valid){header("WEATHER BASTARD");center(16,statusText(shown.status),YELLOW);body(shown.status==Failed?shown.error:cfg.clean==1?"Give it a minute.":"Give the damn thing a minute.",4,33,3,WHITE);footer("Hold 4s: setup");pushFrame();return;}
     header(r.place);bool old=stale(shown,now);
@@ -211,6 +248,25 @@ void setup(){
     storage=prefs.begin("weatherbastard",false);Save save{};bool ok=storage&&prefs.getBytesLength("config1")==sizeof save&&prefs.getBytes("config1",&save,sizeof save)==sizeof save&&unpack(save,cfg);
     if(!ok||prefs.getBool("setup",false))startSetup();
     else{updates=xQueueCreate(1,sizeof(Snapshot));shown.status=Connecting;if(!updates||xTaskCreate(weatherWorker,"weather",12288,nullptr,1,&workerHandle)!=pdPASS){shown.status=Failed;snprintf(shown.error,sizeof shown.error,"Worker unavailable; restart.");}}
-    started=millis()-30000U;lastJoke=millis();Serial.println("Weather Bastard v0.2");render(millis());
+    started=millis()-30000U;lastJoke=millis();Serial.println("Weather Bastard v0.2.1");render(millis());
 }
-void loop(){uint32_t now=millis();input(now);if(setupMode){server.handleClient();if(rebootPending&&int32_t(now-rebootAt)>=0)ESP.restart();}else if(updates)xQueuePeek(updates,&shown,0);if(!setupMode&&page==0&&shown.report.valid&&now-lastJoke>=40000){lastJoke=now;jokeNonce++;}if(now-lastDraw>=200){lastDraw=now;render(now);}delay(8);}
+void loop(){
+    uint32_t now=millis();input(now);
+    if(setupMode){
+        if(portalReady){
+            if(dnsReady)dnsServer.processNextRequest();
+            server.handleClient();
+            uint8_t count=WiFi.softAPgetStationNum();
+            if(count!=portalClients||now-portalLastLog>=15000){
+                Serial.printf("Setup: %u client(s), IP=%s, free heap=%u\n",count,portalIP.toString().c_str(),ESP.getFreeHeap());
+                portalClients=count;portalLastLog=now;
+                if(now-lastDraw>=500){lastDraw=now;render(now);}
+            }
+        }
+        if(rebootPending&&int32_t(now-rebootAt)>=0)ESP.restart();
+        delay(2);return;
+    }
+    if(updates)xQueuePeek(updates,&shown,0);
+    if(page==0&&shown.report.valid&&now-lastJoke>=40000){lastJoke=now;jokeNonce++;}
+    if(now-lastDraw>=200){lastDraw=now;render(now);}delay(8);
+}
