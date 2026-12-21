@@ -6,7 +6,7 @@ has its own firmware, hardware profile, tests and development handoff.
 | Game | Status |
 | --- | --- |
 | [Autonomous Adventurer](games/autonomous-adventurer) | v0.7 — lifetime and generational legacy |
-| Pocket Fishing | Planned |
+| [Pocket Fishing](games/pocket-fishing) | v0.1 — fishing, travel and collection |
 | Nomad | Planned |
 
 Development proceeds one game at a time. Target hardware: IdeaSpark ESP32
