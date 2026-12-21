@@ -5,7 +5,7 @@ has its own firmware, hardware profile, tests and development handoff.
 
 | Game | Status |
 | --- | --- |
-| [Autonomous Adventurer](games/autonomous-adventurer) | v0.3 — Android companion and ruins |
+| [Autonomous Adventurer](games/autonomous-adventurer) | v0.6 — living world, expeditions and visuals |
 | Pocket Fishing | Planned |
 | Nomad | Planned |
 

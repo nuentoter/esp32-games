@@ -20,3 +20,19 @@ The app requests rather than receives continuous unsolicited updates.
 Maze generation uses 32-bit LCG, randomized DFS, direction order NESW, 5x5
 cells, start 0, exit 24, three unique key cells in 1..23. C++ and Java
 implement the same generator and CI diffs 100 seed outputs.
+
+## v0.6 extension
+The v3 snapshot retains prior fields and adds release=6, kind (0..5),
+attack/defense (frozen on entry), weather, season, temperature, gear
+quality/condition/acquisition days, current town quest, town records and
+companion. COMPLETE is unchanged; route is an action transcript:
+- Vault: NESW movement with three runes.
+- Cipher: six 0..3 translated glyphs.
+- Lock: A/B/C dial increments modulo six.
+- Guardian: A/G/D attack, guard, dodge, with deterministic enemy telegraphs.
+- Fishing: 0/1/2 reel/ease/hold, tension 1..6 and six successful reels.
+- Forge: H/C/S heat, cool, strike, five correct strikes.
+Firmware replays the transcript, enforces 192 actions and checks success.
+Both implementations use unsigned 32-bit LCG seeds. Claim is atomic;
+same ID/seed cannot grant a second reward. Migrated v0.3 expeditions use
+kind=0 so their existing maze routes remain valid.

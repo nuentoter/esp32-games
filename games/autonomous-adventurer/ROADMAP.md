@@ -1,48 +1,47 @@
-# Development handoff
+# Autonomous Adventurer — version 0.6
 
-Goal: an original pocket-sized fantasy RPG with an autonomous character and
-meaningful one-button guardian intervention. Do not develop Pocket Fishing
-or Nomad until the user chooses to move to them.
+Original one-button autonomous fantasy RPG for IdeaSpark ESP32 1.9" with
+Android companion. The ESP32 is authoritative; phone adds interaction and
+offline expeditions, never a replacement simulation.
 
-## v0.1 — playable core (hardware verified)
-- [x] Confirmed IdeaSpark 1.9-inch TFT profile; user reported successful upload,
-      correct orientation and colors, both gestures, autonomous simulation and
-      save restoration.
-- [x] Seeded world, travel, hunger, recovery, encounters, leveling, treasure.
-- [x] Landscape/map/journal, debounce and NVS checkpoint.
-- [x] 100,000 native deterministic turns.
+## Completed milestones
 
-## v0.2 — meaningful autonomy
-- [x] Stable identity, background, four traits, goals separate from guardian advice.
-- [x] Coordinate-specific location names and terrain-aware movement.
-- [x] Timed wildlife/ruin decisions and one-button selection.
-- [x] Weapon, armor, charm slots and relic rewards.
-- [x] Character/equipment screens, animated walking and campfire.
-- [x] Persistent rolling journal and v0.1 save migration.
-- [x] Native simulation, migration, encounter, inventory, journal tests.
-- [ ] Confirm v0.2 ESP32 upload, display, all five views, encounter controls,
-      autonomous timeout, old save migration and persistence on physical board.
-- [ ] Tune encounter frequency, progression and character behavior from playtest.
+- v0.1: hardware-validated display, button, seeded world and persistence.
+- v0.2: personality, autonomous goals, named locations, equipment and encounters.
+- v0.3: Android companion, Bluetooth Classic SPP, single pending Rune Vault.
+  User confirmed physical firmware and phone operation.
+- v0.4: persistent 16-settlement ledger, NPC relationship and reputation,
+  local supply and market prices, companion recruitment, one town quest,
+  seasonal weather and temperature, equipment quality/durability/repair,
+  acquisition histories and migration.
+- v0.5: six expedition types (maze, rune cipher, clockwork lock, tactical
+  guardian duel, tension fishing, tempering forge), all offline playable after
+  sync and authoritative transcript validation. One shared pending slot.
+- v0.6: layered pixel landscape, original terrain sprites, distinct buildings
+  and ruins, weather particles, stars, moon, seasonal colors, walking poses,
+  visible gear, campfire, world page, improved companion styling and atlas.
 
-## v0.3 — companion and living world
-- [x] Android companion source: Bluetooth SPP, snapshot, map, journal and advice.
-- [x] One persistent pending ruin, offline rune maze, validated reward claim.
-- [x] Native tests for one-slot behavior, stale/duplicate completion, v0.2 migration.
-- [ ] Compile ESP32 and APK, verify Bluetooth numeric pairing, live sync and offline claim on hardware.
-- [ ] Cross-language maze test via CI (JDK compiler unavailable locally).
-- NPC relationships, quests, unique landmark discovery and item histories.
-- Richer event chains and combat choices, camps and resource gathering.
-- Distinct original sprites, weather and improved terrain composition.
-- Scrollable journal and longer character history.
-- Improve exploration pacing, legibility, memory and flash usage.
+## Acceptance and limitations
 
-## v0.4 — beta
-- Checksummed serialization and recovery tests across firmware versions.
-- User-selectable pacing, optional screen dimming, explicit save feedback.
-- Stress tests, power cycle tests, real board playtesting.
-- Document quirks and publish release firmware.
+Native tests: old save migration, 100,000 simulated turns, 100 seeded mazes,
+500 new challenge solutions, reject invalid/duplicate claims, bounded town
+ledger, quest progression and upgrade/repair. CI compares C++ and Java.
+Actual TFT frame pacing/visual polish, Android screen layouts and Bluetooth
+integration require physical user playtesting; visual art is procedural,
+not yet individually hand-painted. Settlements retain the most recently
+visited 16 records, evicting the oldest on overflow. Quests and companions
+are currently compact procedural systems, not authored quest chains.
+There is only one town quest (separate from the one phone expedition).
 
-Design boundaries: no extra electronics, no online dependency, low RAM use,
-original artwork, guardian intervention without direct movement control.
-Off-power progression is not implemented; real elapsed time cannot be inferred
-after complete power loss without a reliable time source.
+## v0.7 — A life worth following
+
+Age, ambitions and personality evolution. Major life milestones, homes and
+pets, rich quest chains, deeper regional economy, family/legacy and retirement.
+Longer journal, real-world elapsed time if a reliable clock becomes available,
+optional device-wide game catalog. Retain one-button support.
+
+## v0.8–1.0
+
+Balance and user playtests, accessibility and UI polish, expanded original art,
+robust save serialization/checksum, release signing and reproducible APK,
+battery and frame-time measurements. No hardware changes required.

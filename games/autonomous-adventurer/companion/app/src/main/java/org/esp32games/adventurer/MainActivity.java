@@ -17,7 +17,7 @@ import java.util.concurrent.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
-    static final int BG=0xff101a1c,PANEL=0xff20302e,INK=0xffe7dfcc,GOLD=0xffe6c180,MUTED=0xffa6b6ae;
+    static final int BG=0xff151b20,PANEL=0xff293d3a,INK=0xfff0e6cf,GOLD=0xffdfbb79,MUTED=0xffaab8b3;
     static final UUID SPP=UUID.fromString("00001101-0000-1000-8000-00805f9b34fb");
     final Handler handler=new Handler(Looper.getMainLooper());
     final ExecutorService writer=Executors.newSingleThreadExecutor();
@@ -26,6 +26,9 @@ public class MainActivity extends Activity {
     String address="",path="",questKey="",notice="Pair your ESP32 in Bluetooth settings.";
     LinearLayout root,body; TextView status; Button connect,disconnect;
     int page=0; Maze maze;
+    int kind(){return Math.max(0,Math.min(5,state.optInt("kind",0)));}
+    long mazeSeed(){return state.optLong("mazeSeed",0);}
+    Challenge.Result result(){return Challenge.replay(kind(),mazeSeed(),state.optInt("attack"),state.optInt("defense"),path);}
     final Runnable poll=new Runnable(){public void run(){if(connected)send("GET");handler.postDelayed(this,4000);}};
     @Override public void onCreate(Bundle b){
         super.onCreate(b);local=getSharedPreferences("adventure",MODE_PRIVATE);
@@ -36,7 +39,7 @@ public class MainActivity extends Activity {
         root.setPadding(dp(16),dp(12),dp(16),dp(10));
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars());v.setPadding(dp(16)+in.left,dp(12)+in.top,dp(16)+in.right,dp(10)+in.bottom);return i;});
         setContentView(root);
-        TextView title=text("Pocket Adventurer",25,GOLD);root.addView(title);
+        TextView title=text("Pocket Adventurer",25,GOLD);title.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);root.addView(title);
         status=text("",13,MUTED);root.addView(status);
         LinearLayout controls=row(root);
         connect=button(controls,"Connect",v->pickDevice());
@@ -44,14 +47,15 @@ public class MainActivity extends Activity {
         disconnect=button(controls,"Disconnect",v->close("Disconnected. Cached adventure is available."));
         LinearLayout tabs=row(root);
         button(tabs,"Adventure",v->{page=0;render();});button(tabs,"Journal",v->{page=1;render();});
-        button(tabs,"Ruin",v->{page=2;render();});
+        button(tabs,"Expedition",v->{page=2;render();});button(tabs,"World",v->{page=3;render();});
         ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body);
         render();handler.post(poll);
     }
     int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(4));return t;}
-    void line(String s,int size,int color){body.addView(text(s,size,color));}
+    void line(String s,int size,int color){TextView t=text(s,size,color);if(size>=19)t.setTypeface(Typeface.SERIF,Typeface.BOLD);body.addView(t);}
+    void section(String label){TextView t=text(label,19,GOLD);t.setTypeface(Typeface.SERIF,Typeface.BOLD);t.setPadding(dp(12),dp(10),dp(12),dp(7));t.setBackgroundColor(PANEL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(14);body.addView(t,lp);}
     LinearLayout row(LinearLayout parent){LinearLayout r=new LinearLayout(this);r.setOrientation(0);parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
     Button button(LinearLayout parent,String label,View.OnClickListener click){
         Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextColor(INK);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setOnClickListener(click);
@@ -62,7 +66,7 @@ public class MainActivity extends Activity {
     void restoreMaze(){
         String key=address+":"+state.optLong("world",0)+":"+pending()+":"+state.optLong("mazeSeed",0);
         if(pending()==0){maze=null;path="";questKey="";return;}
-        if(!key.equals(questKey)){questKey=key;maze=new Maze(state.optLong("mazeSeed"));path=local.getString("path:"+key,"");if(maze.replay(path)==null)path="";}
+        if(!key.equals(questKey)){questKey=key;maze=new Maze(state.optLong("mazeSeed"));path=local.getString("path:"+key,"");if(!result().valid)path="";}
     }
     void storePath(){local.edit().putString("path:"+questKey,path).apply();}
     void render(){
@@ -72,42 +76,111 @@ public class MainActivity extends Activity {
         body.removeAllViews();
         if(page==2){renderRuin();return;}
         if(!state.has("name")){line("No adventure synchronized yet.",18,INK);line("Pair Pocket Adventurer, then connect to read your character.",15,MUTED);return;}
+        if(page==3){renderWorld();return;}
         if(page==1){
-            line("Travel journal",23,GOLD);
+            section("Travel journal");
             JSONArray j=state.optJSONArray("journal");if(j!=null)for(int i=0;i<j.length();i++)line(j.optString(i),16,INK);
             return;
         }
         line(s("name"),26,GOLD);line(s("background")+" • Level "+s("level")+" • Day "+s("day"),15,MUTED);
-        line(s("location"),19,INK);line(s("event")+" / "+s("goal"),15,MUTED);
+        line(s("location"),19,INK);line(s("season")+" • "+s("weather")+" • "+s("temperature")+" °C",14,GOLD);line(s("event")+" / "+s("goal"),15,MUTED);
         line("HP "+s("hp")+"/"+s("maxHP")+"    XP "+s("xp")+"    Gold "+s("gold")+"    Food "+s("food"),17,INK);
         ProgressBar hp=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);hp.setMax(state.optInt("maxHP",1));hp.setProgress(state.optInt("hp"));body.addView(hp);
-        line("Local map",19,GOLD);body.addView(new WorldView(),new LinearLayout.LayoutParams(-1,dp(246)));
+        section("Local atlas");body.addView(new WorldView(),new LinearLayout.LayoutParams(-1,dp(246)));
         line("Forest · Plains · Marsh · Hills · Ruins · Village",12,MUTED);
-        line("Equipment",19,GOLD);line(s("weapon")+" / "+s("armor")+" / "+s("charm"),16,INK);
+        section("Equipment");
+        line(state.optString("weaponTitle",s("weapon"))+" • "+s("weaponCondition")+"% condition",17,INK);
+        line(state.optString("armorTitle",s("armor"))+" • "+s("armorCondition")+"% condition",17,INK);
+        line("Charm: "+s("charm")+"  •  Quality "+s("weaponQuality")+"/"+s("armorQuality"),14,MUTED);
+        line("Acquired on days "+s("weaponDay")+" / "+s("armorDay"),13,MUTED);
         line("Courage "+s("courage")+"  Curiosity "+s("curiosity")+"  Caution "+s("caution")+"  Greed "+s("greed"),15,INK);
         line("Victories "+s("wins")+" · Relics "+s("relics")+" · Ruins "+s("ruins")+" · Avoided "+s("avoids"),15,MUTED);
-        line("Guardian commands",19,GOLD);line("Current advice: "+s("advice"),14,MUTED);
+        section("Guardian commands");line("Current advice: "+s("advice"),14,MUTED);
         LinearLayout r=row(body);advice(r,"Explore",0);advice(r,"Camp",1);advice(r,"Forage",2);
         r=row(body);advice(r,"Go home",3);advice(r,"Seek ruin",4);advice(r,"Seek town",5);
         r=row(body);button(r,"Save now",v->send("SAVE")).setEnabled(connected);button(r,"Refresh",v->send("GET")).setEnabled(connected);
-        if(pending()!=0){line("A ruin awaits your expedition.",18,GOLD);button(row(body),"Open expedition",v->{page=2;render();});}
+        if(pending()!=0){line(Challenge.NAMES[kind()]+" awaits your expedition.",18,GOLD);button(row(body),"Open expedition",v->{page=2;render();});}
     }
     void advice(LinearLayout r,String l,int n){button(r,l,v->send("ADVICE "+n)).setEnabled(connected&&(n!=4||pending()==0));}
+    void renderWorld(){
+        section("Living world");line(s("season")+" / "+s("weather")+" / "+s("temperature")+" °C",17,INK);
+        line("Quests fulfilled "+s("questsDone")+"   NPCs met "+s("met"),14,MUTED);line("Traveling companion: "+s("companion"),16,INK);
+        section("Active quest");
+        if(state.optInt("questActive")==1){line(s("quest"),18,INK);line(s("questProgress")+"/"+s("questTarget")+" • Return to "+s("questX")+", "+s("questY"),15,GOLD);}
+        else line("No current quest.",15,MUTED);
+        section("Settlements & relationships");JSONArray towns=state.optJSONArray("towns");
+        if(towns==null||towns.length()==0){line("Your adventurer has not visited a recorded settlement yet.",15,MUTED);return;}
+        for(int i=0;i<towns.length();i++){
+            JSONObject t=towns.optJSONObject(i);if(t==null)continue;
+            int rep=t.optInt("reputation");
+            line(t.optString("name")+" ("+t.optInt("x")+", "+t.optInt("y")+")",19,GOLD);
+            line(t.optString("npc")+" • "+(rep>=8?"Friend":rep<0?"Wary":"Acquaintance")+" ("+rep+")",16,INK);
+            line("Visits "+t.optInt("visits")+"  Supply "+t.optInt("stock")+"/30  Last seen D"+t.optLong("day"),13,MUTED);
+        }
+    }
     void renderRuin(){
-        line("The Rune Vault",25,GOLD);
-        if(maze==null){line("No unfinished ruin.",18,INK);line("When your adventurer chooses Enter at a ruin, synchronize the phone to unlock an expedition.",15,MUTED);return;}
+        if(maze==null){section("Expeditions");line("No unfinished expedition.",18,INK);line("Choose Enter at a ruin to unlock one. Your adventurer keeps traveling.",15,MUTED);return;}
+        section(Challenge.NAMES[kind()]);
         line("Ruin ("+s("ruinX")+", "+s("ruinY")+") · Day "+s("ruinDay"),14,MUTED);
-        int[] pos=maze.replay(path);boolean win=maze.solved(path);
-        line("Find all three runes, then reach the gate. "+Integer.bitCount(pos[1])+"/3 runes.",16,INK);
-        body.addView(new MazeView(),new LinearLayout.LayoutParams(-1,dp(286)));
-        if(win){line("Vault cleared! "+(connected?"Send your route to claim rewards.":"Reconnect to claim rewards."),17,GOLD);button(row(body),"Claim rewards",v->send("COMPLETE "+pending()+" "+s("mazeSeed")+" "+path)).setEnabled(connected);}
-        else{
-            LinearLayout r=row(body);button(r,"North",v->step(0));
-            r=row(body);button(r,"West",v->step(3));button(r,"South",v->step(2));button(r,"East",v->step(1));
+        if(kind()==0){
+            int[] pos=maze.replay(path);
+            line("Find all three runes, then reach the gate. "+Integer.bitCount(pos[1])+"/3 runes.",16,INK);
+            body.addView(new MazeView(),new LinearLayout.LayoutParams(-1,dp(286)));
+            if(!maze.solved(path)){
+                LinearLayout r=row(body);button(r,"North",v->step(0));
+                r=row(body);button(r,"West",v->step(3));button(r,"South",v->step(2));button(r,"East",v->step(1));
+            }
+        }else renderChallenge();
+        if(result().won){
+            line("Expedition cleared! "+(connected?"Claim your rewards.":"Reconnect to claim rewards."),17,GOLD);
+            button(row(body),"Claim rewards",v->send("COMPLETE "+pending()+" "+s("mazeSeed")+" "+path)).setEnabled(connected);
         }
         LinearLayout r=row(body);button(r,"Undo",v->{if(!path.isEmpty()){path=path.substring(0,path.length()-1);storePath();render();}});
         button(r,"Restart",v->{path="";storePath();render();});
         line("Progress is stored on this phone. "+path.length()+"/192 moves.",13,MUTED);
+    }
+    void action(LinearLayout r,String label,char c){button(r,label,v->append(c));}
+    void append(char c){
+        if(path.length()>=192){notice="Move limit reached. Undo or restart.";render();return;}
+        String next=path+c;
+        if(!Challenge.replay(kind(),mazeSeed(),state.optInt("attack"),state.optInt("defense"),next).valid){notice="That action cannot be used now.";render();return;}
+        path=next;storePath();render();
+    }
+    void renderChallenge(){
+        Challenge.Result q=result();int k=kind();long seed=mazeSeed();
+        if(q.won)return;
+        if(k==1){
+            String[] glyph={"Sun","Moon","Star","Root"};
+            line("Translate six runes using the inscription: alternate +1 and +2, wrapping after Root.",16,INK);
+            line("Order: Sun → Moon → Star → Root → Sun",14,MUTED);
+            line("Inscription "+(q.progress+1)+"/6: "+glyph[Challenge.rune(seed,q.progress)]+"  •  shift "+(1+q.progress%2),22,GOLD);
+            LinearLayout r=row(body);for(int i=0;i<4;i++)action(r,glyph[i],(char)('0'+i));
+        }else if(k==2){
+            line("Set the three clockwork dials (0–5). Values wrap around.",16,INK);
+            int a=Challenge.lock(seed,0),b=Challenge.lock(seed,1),c=Challenge.lock(seed,2);
+            line("A = "+a+" • B = A + "+((b-a+6)%6)+" • C = B + "+((c-b+6)%6),18,GOLD);
+            LinearLayout r=row(body);for(int i=0;i<3;i++)action(r,((char)('A'+i))+": "+q.tumblers[i],(char)('A'+i));
+            line("Correct dials: "+q.progress+"/3",16,MUTED);
+        }else if(k==3){
+            line("Guardian health "+Math.max(0,q.enemy)+"  •  Your health "+Math.max(0,q.hp),20,GOLD);
+            line("Your expedition uses the gear you carried on entry.",14,MUTED);
+            if(q.hp<=0){line("Defeated. Undo or restart the duel.",17,INK);return;}
+            String[] cue={"The guardian raises its blade.","The guardian prepares a sweeping blow.","The guardian exposes its weak point."};
+            line(cue[Challenge.boss(seed,q.progress)],20,INK);
+            line("Guard against strikes, dodge sweeps, attack openings.",14,MUTED);
+            LinearLayout r=row(body);action(r,"Attack",'A');action(r,"Guard",'G');action(r,"Dodge",'D');
+        }else if(k==4){
+            line("Reel six times while keeping line tension in the safe range 1–6. Reel raises it by 2; ease lowers it by 2.",16,INK);
+            String[] cue={"Incoming slack (−1)","Steady current (0)","Incoming surge (+1)"};
+            line(cue[Challenge.fish(seed,q.turn)],20,GOLD);
+            line("Tension "+q.energy+"/6  •  Catch progress "+q.progress+"/6",17,MUTED);
+            LinearLayout r=row(body);action(r,"Reel",'0');action(r,"Ease",'1');action(r,"Hold",'2');
+        }else if(k==5){
+            line("Temper the relic through five hammer strikes. Match the requested heat before each strike.",16,INK);
+            line("Heat "+q.energy+"/6  •  Target "+Challenge.forge(seed,q.progress),24,GOLD);
+            line("Strikes "+q.progress+"/5",16,MUTED);
+            LinearLayout r=row(body);action(r,"Heat",'H');action(r,"Cool",'C');action(r,"Hammer",'S');
+        }
     }
     void step(int d){
         int p=maze.replay(path)[0];if(path.length()>=192){notice="Move limit reached. Undo or restart.";render();return;}
@@ -118,7 +191,13 @@ public class MainActivity extends Activity {
         Paint p=new Paint(3);WorldView(){super(MainActivity.this);}
         @Override protected void onDraw(Canvas c){super.onDraw(c);String map=s("map");if(map.length()!=81)return;
             int[] colors={0xff3b7451,0xff83985f,0xff456c70,0xff9b855a,0xff90758c,0xffd5b47e};float cell=Math.min(getWidth(),getHeight())/9f,ox=(getWidth()-cell*9)/2;
-            for(int i=0;i<81;i++){int t=map.charAt(i)-'0';if(t<0||t>5)continue;p.setColor(colors[t]);p.setStyle(Paint.Style.FILL);float x=ox+(i%9)*cell,y=(i/9)*cell;c.drawRect(x+1,y+1,x+cell-1,y+cell-1,p);}
+            for(int i=0;i<81;i++){int t=map.charAt(i)-'0';if(t<0||t>5)continue;p.setColor(colors[t]);p.setStyle(Paint.Style.FILL);float x=ox+(i%9)*cell,y=(i/9)*cell;c.drawRect(x+1,y+1,x+cell-1,y+cell-1,p);
+                p.setColor(0x80302621);
+                float cx=x+cell/2,cy=y+cell/2;
+                if(t==0||t==3){android.graphics.Path shape=new android.graphics.Path();shape.moveTo(cx,cy-cell*.32f);shape.lineTo(cx-cell*.26f,cy+cell*.25f);shape.lineTo(cx+cell*.26f,cy+cell*.25f);shape.close();c.drawPath(shape,p);}
+                else if(t==4||t==5){c.drawRect(cx-cell*.2f,cy-cell*.2f,cx+cell*.2f,cy+cell*.25f,p);}
+                else if(t==2){c.drawLine(x+cell*.18f,cy,x+cell*.82f,cy,p);}
+            }
             p.setColor(GOLD);p.setStrokeWidth(dp(3));p.setStyle(Paint.Style.STROKE);c.drawRect(ox+4*cell+1,4*cell+1,ox+5*cell-1,5*cell-1,p);
         }
     }
@@ -129,7 +208,8 @@ public class MainActivity extends Activity {
             int[] a=maze.replay(path);
             for(int i=0;i<25;i++){
                 float x=ox+(i%5)*cell,y=(i/5)*cell;
-                color(PANEL);c.drawRect(x,y,x+cell,y+cell,p);
+                color(i%2==0?0xff36423d:0xff293731);c.drawRect(x,y,x+cell,y+cell,p);
+                color(0xff48554b);c.drawRect(x+cell*.12f,y+cell*.12f,x+cell*.88f,y+cell*.16f,p);
                 color(0xffa7a18d);p.setStrokeWidth(dp(3));p.setStrokeCap(Paint.Cap.SQUARE);
                 if((maze.open[i]&1)==0)c.drawLine(x,y,x+cell,y,p);
                 if((maze.open[i]&2)==0)c.drawLine(x+cell,y,x+cell,y+cell,p);
@@ -177,6 +257,7 @@ public class MainActivity extends Activity {
                 SharedPreferences.Editor edit=local.edit().putString("address",address).putString("snapshot",message);
                 if(!oldKey.isEmpty()&&!oldKey.equals(questKey))edit.remove("path:"+oldKey);
                 edit.apply();if(notice.startsWith("Reading"))notice="Live adventure";
+                if(page==2&&oldKey.equals(questKey)&&!oldKey.isEmpty()){status.setText((connected?"Connected • ":"Offline • ")+notice);return;}
             }catch(JSONException e){notice="Invalid adventure snapshot.";}
         }else if(message.startsWith("OK|")||message.startsWith("ERR|"))notice=message.substring(3);
         render();

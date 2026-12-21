@@ -38,3 +38,19 @@ The app retains its latest snapshot and puzzle for offline viewing; this is
 not a cloud sync, and it does not simulate the ESP32 while disconnected.
 The app currently supports Android only; iOS does not support this ordinary
 Classic SPP flow. Use in a trusted local environment.
+
+## v0.6 companion update
+
+Update ESP32 and Android together. The new World tab lists seasonal
+conditions, recent settlements, recurring NPC relationships, companions,
+supplies and the current town quest. The expedition tab selects the
+correct game based on the pending type: Rune Vault, Rune Cipher,
+Clockwork Lock, Guardian Duel, Moonpool Fishing, or Relic Forge.
+Every game is offline-capable after sync; undo/restart is local.
+The original v0.3 maze remains compatible when migrated.
+
+CI debug signing keys can differ across builds. If Android refuses to
+update due to a signing conflict, first finish and claim any locally
+cached expedition if desired, then uninstall the old app and install
+the new APK. This loses phone-only cached progress, but does not erase
+the ESP32's character or pending expedition. Reconnect to synchronize.

@@ -19,7 +19,7 @@ int main(){
         for(int i=0;i<4;i++){int q=i<3?m.keys[i]:24;assert(route(m,p,q,-1,solution));p=q;}
         assert(m.solve(solution.c_str()));assert(!m.solve("???"));
         auto s=fresh(seed);beginEncounter(s,RuinGate);resolve(s,true);
-        assert(s.pending.id&&valid(s));auto original=s.pending;
+        assert(s.pending.id&&valid(s));auto original=s.pending;s.challenge.type=Vault;
         beginEncounter(s,RuinGate);assert(s.encounter==None);
         for(int j=0;j<500;j++){tick(s);assert(valid(s));assert(s.pending.id==original.id&&s.pending.seed==original.seed);}
         Maze quest(s.pending.seed);solution.clear();p=0;

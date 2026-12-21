@@ -30,6 +30,10 @@ jobs:
           javac -d /tmp/maze-java companion/app/src/main/java/org/esp32games/adventurer/Maze.java companion/tests/MazeTest.java
           java -cp /tmp/maze-java MazeTest > /tmp/java-mazes
           diff -u /tmp/cpp-mazes /tmp/java-mazes
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/challenge_test.cpp -o /tmp/challenge-test
+          /tmp/challenge-test > /tmp/challenge-paths
+          javac -d /tmp/maze-java companion/app/src/main/java/org/esp32games/adventurer/{Maze,Challenge}.java companion/tests/ChallengeTest.java
+          java -cp /tmp/maze-java org.esp32games.adventurer.ChallengeTest /tmp/challenge-paths
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

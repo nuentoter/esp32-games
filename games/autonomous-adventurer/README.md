@@ -1,4 +1,4 @@
-# Autonomous Adventurer — v0.3
+# Autonomous Adventurer — v0.6
 
 A living pocket RPG. An independent adventurer explores a seeded landscape,
 forages, fights wildlife, enters ruins, discovers relics, improves equipment and
@@ -83,3 +83,25 @@ when one is available.
 See [Android companion setup](companion/README.md) and
 [Bluetooth protocol](companion/PROTOCOL.md). The APK build is part of GitHub
 Actions. This firmware and app require real device validation.
+
+## v0.4–v0.6 combined upgrade
+
+The physical v0.3 firmware/app has been confirmed by the user. This update
+adds a 16-record settlement ledger with supplies, reputation, recurring
+named NPCs, friendships/rivalries (wary residents) and traveling companions;
+one persistent town quest, weather and seasons, gear wear, quality and
+repair. Six kinds of ruin expeditions share the same single persistent
+slot. Complete the maze, cipher, lock, guardian duel, fishing or forge
+challenge on the phone; the ESP32 verifies its action transcript and
+awards rewards atomically. All continue to work offline after synchronization.
+
+New procedural pixel art on the device uses the same 160x85 RGB565 canvas,
+including terrain-specific structures, seasonal palettes, parallax-like
+backgrounds, weather, equipment poses and campfire effects. The phone has
+a world tab, a terrain-symbol atlas and styled sections. The graphics still
+need physical screen inspection and frame pacing measurements.
+
+Existing v0.1/0.2/0.3 saves are migrated to a separate state6 key. Pending
+v0.3 mazes remain mazes with their original ID and seed. Update both firmware
+and phone app; a v0.3 app cannot play the new expedition types. Do not erase
+flash. See companion/README.md for APK installation details.
