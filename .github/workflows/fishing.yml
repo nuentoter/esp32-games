@@ -21,6 +21,8 @@ jobs:
         run: |
           g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/fishing_test.cpp -o /tmp/fishing-test
           /tmp/fishing-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/art_test.cpp -o /tmp/art-test
+          /tmp/art-test
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'

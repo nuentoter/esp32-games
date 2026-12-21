@@ -4,6 +4,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 #include "fishing.h"
+#include "cozy_art.h"
 
 using namespace fishgame;
 constexpr int MOSI_PIN=23,SCLK_PIN=18,CS_PIN=15,DC_PIN=2,RST_PIN=4,BL_PIN=32;
@@ -28,58 +29,19 @@ bool storage=false, raw=false, down=false, longHandled=false, dirty=false;
 Phase pressedPhase=Idle;
 uint32_t changed=0,pressed=0,lastTick=0,lastDraw=0,lastSave=0,noticeUntil=0;
 const char* notice="";
-constexpr uint16_t INK=0x1084,WHITE=0xEF5B,GOLD=0xFDE7,GREEN=0x87AB,RED=0xFA87,MUTED=0x9CD3,BLUE=0x5D9D;
+constexpr uint16_t INK=0x1128,WHITE=0xFF38,GOLD=0xFDE7,GREEN=0x9EAB,RED=0xFA87,MUTED=0x9CD3,BLUE=0x5D9D;
 void textAt(int x,int y,const char*s,uint16_t c=WHITE){frame.setCursor(x,y);frame.setTextColor(c);frame.print(s);}
 void message(const char*s){notice=s;noticeUntil=millis()+1800;}
 void save(){if(storage&&dirty){Save data=pack(state);if(prefs.putBytes("state1",&data,sizeof data)==sizeof data){dirty=false;lastSave=millis();}else message("Save failed");}}
-uint16_t rgb(unsigned r,unsigned g,unsigned b){return uint16_t(((r&248)<<8)|((g&252)<<3)|(b>>3));}
-void landscape(){
-    bool day=daytime(state);unsigned loc=state.location;Weather w=weather(state);
-    for(int y=0;y<48;y++){
-        int r=day?52+y*2:10+y/3,g=day?103+y*2:20+y/2,b=day?143+y:49+y;
-        if(w==Overcast||w==Rain||w==Fog){r=(r+100)/2;g=(g+115)/2;b=(b+120)/2;}
-        frame.drawFastHLine(0,y,160,rgb(r,g,b));
-    }
-    frame.fillCircle(126,24,7,day?0xff32:0xdf5d);
-    if(!day){frame.fillCircle(129,21,6,rgb(16,32,72));for(int i=0;i<15;i++){uint32_t h=hash(i+state.seed);frame.drawPixel(h%160,12+(h>>8)%19,0xc6db);}}
-    for(int x=0;x<160;x++){
-        int ridge=loc>=Cove?36+int(hash(x/16+loc)%4):32+int(hash(x/9+loc)%9);
-        frame.drawFastVLine(x,ridge,48-ridge,day?0x4bc9:0x21c7);
-    }
-    if(loc<Cove){
-        for(int x=0;x<160;x+=9){int h=7+hash(state.seed+loc*200+x)%12;uint16_t c=day?0x2367:0x1145;frame.fillTriangle(x-5,46,x,46-h,x+5,46,c);frame.drawFastVLine(x,43,5,0x39a6);}
-    }else if(loc==Cove){frame.fillTriangle(0,47,18,31,45,47,0x6329);frame.fillTriangle(145,47,157,26,170,47,0x73ab);}
-    uint16_t water=day?uint16_t(loc==Fen?0x3a87:0x3451):0x19ab;
-    frame.fillRect(0,48,160,28,water);
-    for(unsigned i=0;i<22;i++){
-        unsigned h=hash(state.seed+i*71+loc*354);int x=(h%160+millis()/400*(1+i%2))%160,y=49+(h>>10)%25;
-        frame.drawFastHLine(x,y,3+(h>>18)%18,day?0x6e17:0x3290);
-    }
-    if(w==Rain){for(int i=0;i<15;i++){unsigned h=hash(i+state.seed);int x=(h%160+millis()/35)%160,y=13+(h/256+millis()/25)%58;frame.drawLine(x,y,x-2,y+4,0x9d78);}}
-    frame.fillTriangle(0,62,0,76,41,76,0x4265);frame.fillRect(0,72,28,4,0x7b89);
-    if(loc==Fen||loc==Pond){for(int i=0;i<7;i++){int x=3+i*4;frame.drawLine(x,72,x-2,59+i%3,0x9d89);frame.drawLine(x,72,x+3,61,0x84c5);}}
-    frame.fillCircle(20,57,3,0xd58a);frame.fillRect(17,60,7,9,0xae26);frame.drawLine(17,68,12,72,INK);frame.drawLine(22,68,27,72,INK);
-    frame.drawLine(23,62,43,41,0xeba8);
-    if(game.phase==Waiting||game.phase==Bite||game.phase==Fighting){
-        int x=103+int((millis()/250)%3)-1,y=57+(game.phase==Bite?int((millis()/100)%4):0);
-        frame.drawLine(43,41,x,y,0xce3a);
-        frame.fillRect(x-1,y-3,3,3,WHITE);frame.fillRect(x-1,y,3,2,RED);
-        if(game.phase==Bite||(game.phase==Fighting&&game.pull)){frame.drawCircle(x,y,5+(millis()/100)%5,WHITE);}
-    }
-}
-void fishSprite(int x,int y,const Species&f){
-    frame.fillTriangle(x-13,y,x-24,y-9,x-24,y+9,f.color);
-    frame.fillRoundRect(x-15,y-8,34,17,8,f.color);
-    frame.fillTriangle(x-5,y-7,x+3,y-15,x+9,y-7,f.color);
-    frame.drawFastHLine(x-10,y+3,23,0xbdf5);frame.fillCircle(x+12,y-3,2,WHITE);frame.drawPixel(x+13,y-3,INK);
-}
-void header(const char*title){frame.fillRect(0,0,160,11,INK);textAt(3,2,title,GOLD);}
-void footer(const char*s){frame.fillRect(0,76,160,9,INK);textAt(2,77,s);}
+void landscape(){cozy::scene(frame,state,game,millis(),down);}
+void fishSprite(int x,int y,const Species&f){cozy::fish(frame,x,y,unsigned(&f-species));}
+void header(const char*title){frame.fillRect(0,0,160,11,INK);frame.drawFastHLine(0,10,160,0x43D1);textAt(3,2,title,GOLD);}
+void footer(const char*s){frame.fillRect(0,76,160,9,INK);int x=(160-int(strlen(s))*6)/2;textAt(x>1?x:1,77,s);}
 void meter(int x,int y,int w,int value,int max,uint16_t c){frame.fillRect(x,y,w,5,0x3188);frame.fillRect(x,y,w*value/max,5,c);}
 void renderLake(){
     landscape();header(waterName(state.location));char b[32];
     snprintf(b,sizeof b,"%02lu:%02lu",(unsigned long)(state.minute/60%24),(unsigned long)(state.minute%60));textAt(127,2,b);
-    textAt(3,13,weatherName(weather(state)),INK);textAt(3,22,seasonName(state),INK);
+    frame.fillRect(2,13,43,18,INK);textAt(4,14,weatherName(weather(state)),WHITE);textAt(4,23,seasonName(state),GOLD);
     if(game.phase==Idle){snprintf(b,sizeof b,"%s  %lu coins",baitName(state.bait),(unsigned long)state.coins);frame.fillRect(0,66,160,10,INK);textAt(3,67,b,GOLD);footer("Tap cast / Hold menu");}
     if(game.phase==Waiting)footer("Waiting for a bite...");
     if(game.phase==Bite){frame.fillRect(49,31,76,13,INK);textAt(58,34,"BITE! TAP",GOLD);footer("Tap now to hook!");}
@@ -90,7 +52,7 @@ void renderLake(){
         textAt(3,68,"LAND");meter(31,69,123,game.progress,1000,BLUE);footer("Hold reel / Release ease");
     }
     if(game.phase==Landed){
-        const Species& f=species[game.selected];frame.fillRect(7,18,146,55,INK);
+        const Species& f=species[game.selected];frame.fillRect(7,18,146,55,INK);frame.drawRect(7,18,146,55,0xAD4B);frame.drawFastHLine(10,30,140,0x43D1);
         textAt(11,21,f.name,GOLD);fishSprite(117,46,f);
         snprintf(b,sizeof b,"%ug",game.grams);textAt(11,33,b);
         snprintf(b,sizeof b,"+%u coins",game.reward);textAt(11,43,b);
@@ -102,7 +64,7 @@ void renderLake(){
 const char* menuNames[]={"Travel waters","Change bait","Upgrade rod","Upgrade line","Fish journal","Back to water"};
 void row(int y,const char*s,bool active){if(active)frame.fillRect(2,y-1,156,10,0x39c9);textAt(6,y,s,active?GOLD:WHITE);}
 void renderMenu(){
-    frame.fillScreen(INK);char b[32];
+    frame.fillScreen(INK);for(int y=12;y<76;y+=10)frame.drawFastHLine(0,y,160,0x194B);char b[32];
     if(view==Menu){header("Tackle box");snprintf(b,sizeof b,"%lu",(unsigned long)state.coins);textAt(124,2,b);for(int i=0;i<6;i++)row(14+i*10,menuNames[i],cursor==i);}
     if(view==Waters){header("Choose water");if(cursor==WATER_COUNT){textAt(8,32,"Back to tackle box");}else{const unsigned u=unlockAt(cursor);textAt(8,19,waterName(cursor),GOLD);snprintf(b,sizeof b,"Water %u / %u",cursor+1,WATER_COUNT);textAt(8,32,b);if(unlocked(state,cursor))textAt(8,45,"Hold to travel",GREEN);else{snprintf(b,sizeof b,"Find %u species first",u);textAt(8,45,b,RED);}}}
     if(view==Baits){header("Select bait");if(cursor==BAIT_COUNT)textAt(8,32,"Back to tackle box");else{textAt(8,19,baitName(cursor),GOLD);textAt(8,35,"Unlimited bait");textAt(8,47,cursor==state.bait?"Currently equipped":"Hold to equip",GREEN);}}
@@ -144,7 +106,7 @@ void setup(){
     storage=prefs.begin("pocketfish",false);Save data{};
     if(!storage||prefs.getBytesLength("state1")!=sizeof data||prefs.getBytes("state1",&data,sizeof data)!=sizeof data||!unpack(data,state)){state=fresh(esp_random());dirty=true;save();}
     if(!storage)message("Storage unavailable");
-    lastTick=lastSave=lastDraw=millis();Serial.println("Pocket Fishing v0.1 ready");draw();
+    lastTick=lastSave=lastDraw=millis();Serial.println("Pocket Fishing v0.1.1 ready");draw();
 }
 void loop(){
     uint32_t now=millis();input(now);
@@ -155,6 +117,6 @@ void loop(){
     }
     if(now-lastTick>500)lastTick=now;
     if(dirty&&now-lastSave>=60000)save();
-    if(now-lastDraw>=150){lastDraw=now;draw();}
+    if(now-lastDraw>=100){lastDraw=now;draw();}
     delay(5);
 }

@@ -1,4 +1,4 @@
-# Pocket Fishing — v0.1
+# Pocket Fishing — v0.1.1
 
 A relaxing original single-button fishing game for the IdeaSpark ESP32 1.9"
 170×320 TFT. Cast for fish in six fictional waters, time the hook, manage the
@@ -45,7 +45,7 @@ some fish are much rarer than others. All species can be caught with starting
 gear. Coins buy four rod upgrades and four line upgrades. Fish weights are
 fictionalized for gameplay, not a field identification or fishing guide.
 
-The landscape changes by water, day/night and weather. One real second of
+The selectable visual direction is **Cozy 16-bit**: hand-authored procedural pixel art, layered mountain silhouettes, pine trees, location-specific structures and shorelines, animated ripples, clouds, rain and fish sprites. The 160×85 RGB565 canvas is doubled to the 320×170 display with crisp nearest-neighbor scaling. The landscape changes by water, day/night, seasons and weather. One real second of
 active device time advances the game clock by one simulated minute. Weather
 changes on three-hour game intervals; seasons are displayed on a four-day
 cycle. The game does not simulate time with the device off. No penalty for
@@ -61,6 +61,8 @@ power loss. The last committed records remain.
 ```sh
 g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/fishing_test.cpp -o /tmp/fishing-test
 /tmp/fishing-test
+g++ -std=c++11 -Wall -Wextra -Werror -Iinclude tests/art_test.cpp -o /tmp/art-test
+/tmp/art-test
 ```
 
 The tests cover lost fish, deterministic casting, save corruption, habitat

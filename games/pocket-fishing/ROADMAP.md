@@ -7,8 +7,11 @@ firmware: do not couple its save schema or loop to Autonomous Adventurer.
 
 - v0.1: core cast/hook/reel, 32 fish, six waters, time/weather, four baits,
   equipment upgrades, collectible personal records, pixel landscapes, NVS.
-- v0.2: water-specific ambience and ecology; stronger visual timing cues;
-  seasonal behavior, bait descriptions, improved fish silhouettes and records.
+- v0.1.1: approved Cozy 16-bit visual direction; native pixel-art rendering,
+  distinct landscapes, time/season/weather palettes, responsive bobber, 32
+  stylized fish sprites, refreshed HUD and visual regression tests.
+- v0.2: water-specific ecology; stronger visual timing cues; seasonal behavior
+  (beyond palette), bait descriptions and expanded records.
 - v0.3: fishing contracts/requests, additional waters and tackle variety;
   unlockable lure collection, special fish encounters.
 - v0.4: polish and optional phone companion only if requested; core game stays
